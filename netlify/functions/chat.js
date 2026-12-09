@@ -3,8 +3,8 @@
  * Marcel : assistant IA de rénovation
  *
  * Providers :
- *   1. Anthropic Claude Sonnet 4.5 (priorité — multimodal, vision)
- *   2. Together.ai / Llama 3.3 (fallback texte seul)
+ *   1. Anthropic Claude Sonnet (priorité — multimodal, vision)
+ *   2. Together.ai (fallback texte seul)
  *
  * Contexte stratifié :
  *   À chaque message, _marcel-context-builder.js recompose le prompt
@@ -186,7 +186,7 @@ function toAnthropicContent(content) {
 }
 
 /**
- * Transforme un message en string pour les providers non-multimodaux (Together/Llama).
+ * Transforme un message en string pour les providers non-multimodaux (Together).
  * Les URLs d'images deviennent des mentions textuelles.
  */
 function toTextOnlyContent(content) {
@@ -210,7 +210,7 @@ async function callAnthropic(messages, systemPrompt) {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-5-20250929',
+    model: process.env.ANTHROPIC_CHAT_MODEL?.trim() || 'claude-sonnet-5-5',
     max_tokens: 2048,
     system: systemPrompt,
     messages: messages.slice(-30).map(m => ({
@@ -219,24 +219,30 @@ async function callAnthropic(messages, systemPrompt) {
     }))
   });
 
-  return response.content[0]?.text || "Je n'ai pas pu générer une réponse.";
+  const reply = response.content
+    .filter(block => block.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  if (!reply) throw new Error('Réponse Claude sans texte');
+  return reply;
 }
 
 /**
- * Appelle Together.ai / Llama 3.3 (fallback)
+ * Appelle Together.ai (fallback)
  */
 async function callTogether(messages, systemPrompt) {
   const apiKey = process.env.TOGETHER_API_KEY;
   if (!apiKey) throw new Error('TOGETHER_API_KEY non configurée');
 
-  const response = await fetch('https://api.together.xyz/v1/chat/completions', {
+  const response = await fetch('https://api.together.ai/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+      model: process.env.TOGETHER_CHAT_MODEL?.trim() || 'Qwen/Qwen3.7-Plus',
       max_tokens: 1024,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -249,12 +255,13 @@ async function callTogether(messages, systemPrompt) {
   });
 
   if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Together.ai error ${response.status}: ${err}`);
+    throw new Error(`Together.ai HTTP ${response.status}`);
   }
 
   const data = await response.json();
-  return data.choices[0]?.message?.content || "Je n'ai pas pu générer une réponse.";
+  const reply = data.choices?.[0]?.message?.content;
+  if (typeof reply !== 'string' || !reply.trim()) throw new Error('Réponse Together sans texte');
+  return reply.trim();
 }
 
 exports.handler = async function(event) {
