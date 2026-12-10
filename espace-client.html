@@ -2617,17 +2617,18 @@
     </div>
 
     <!-- ═══════════  PHASE 3+ : RENDEZ-VOUS CONFIRMÉS  ═══════════ -->
+        <details id="permanentBooking" style="display:none;margin-bottom:20px" ontoggle="if(this.open) initSlotPickers()">
+          <summary class="callback-btn">Prendre rendez-vous</summary>
+          <div id="phoneBookingHistory" class="slot-picker-mount"></div>
+          <p id="historyBookingFallback" hidden><a href="./dossiers-dev.html">Réserver depuis mon dossier Supabase</a></p>
+        </details>
     <div class="phase-section" id="confirmedAppointmentsSection" data-min-phase="3">
       <div class="appointments-card">
         <div class="appointments-header">
           <span class="appointments-icon">📅</span>
           <h3>Vos rendez-vous programmés</h3>
         </div>
-        <details style="margin-bottom:20px" ontoggle="if(this.open) initSlotPickers()">
-          <summary class="callback-btn">Prendre rendez-vous</summary>
-          <div id="phoneBookingHistory" class="slot-picker-mount"></div>
-          <p id="historyBookingFallback" hidden><a href="./dossiers-dev.html">Réserver depuis mon dossier Supabase</a></p>
-        </details>
+
         <div class="appointments-table-container" id="appointmentsTableContainer">
           <table class="appointments-table" id="appointmentsTable" style="display:none;">
             <thead>
@@ -3587,6 +3588,7 @@ document.getElementById('logoutBtn').addEventListener('click', function() {
 function renderPhase(phase, project, appMeta) {
   appMeta = appMeta || {};
 
+  displayBookingAccess();
   // 1. Mettre a jour la barre de progression
   var steps = document.querySelectorAll('.phase-step');
   var phaseMap = { 3: 0, 4: 1, 5: 2, 6: 3, 7: 4, 8: 5 };
@@ -3714,13 +3716,9 @@ function renderPhase3(project) {
   // Stepper onboarding + bouton callback (phase 3 uniquement)
   var stepperEl = document.getElementById('stepperSection');
   var callbackEl = document.getElementById('callbackSection');
-  if (currentPhase === 3) {
-    if (stepperEl) stepperEl.style.display = '';
-    initStepper();
-  } else {
-    if (stepperEl) stepperEl.style.display = 'none';
-    if (callbackEl) callbackEl.style.display = currentPhase <= 3 ? '' : 'none';
-  }
+  if (callbackEl) callbackEl.style.display = 'none';
+  if (stepperEl) stepperEl.style.display = currentPhase === 3 || !bookingUnlocked() ? '' : 'none';
+  if (stepperEl && stepperEl.style.display !== 'none') initStepper();
 
   // B-4a: Load confirmed appointments for phase 3+
   if (currentPhase >= 3) {
@@ -3760,6 +3758,7 @@ function renderAppointmentsTable(appointments) {
   const table = document.getElementById('appointmentsTable');
   const tbody = document.getElementById('appointmentsTableBody');
   const noMsg = document.getElementById('noAppointmentsMsg');
+  if ((appointments || []).some(function(a){ return a && a.type === "phone_call"; })) unlockBooking();
   const visibleAppointments = (appointments || []).filter(function(appt) {
     if (!appt || typeof appt !== 'object') return false;
     if (appt.type !== 'scan_3d') return true;
@@ -3934,15 +3933,41 @@ var stepperCurrent = 0;
 var STEPPER_TOTAL = 4;
 var stepUnlocked = [false, false, false, false]; // état de déverrouillage par action
 
+function bookingKey() {
+  return currentUser && (currentUser.id || currentUser.email);
+}
+function bookingUnlocked() {
+  if (!bookingKey()) return false;
+  return !!(currentUser.user_metadata && currentUser.user_metadata.booking_unlocked) ||
+    getStepperState().validated.length === STEPPER_TOTAL;
+}
+function displayBookingAccess() {
+  document.getElementById('permanentBooking').style.display = bookingUnlocked() ? 'block' : 'none';
+}
+var savingBookingFor = null;
+async function unlockBooking() {
+  var user = currentUser, key = bookingKey();
+  if (!key) return;
+  if (getStepperState().validated.length !== STEPPER_TOTAL) saveStepperState({validated:[0,1,2,3]});
+  displayBookingAccess();
+  if (savingBookingFor === key || (user.user_metadata || {}).booking_unlocked) return;
+  savingBookingFor = key;
+  try {
+    var token = await ensureIdentityAccessToken();
+    if (!token || currentUser !== user) return;
+    var result = await fetch('/.netlify/identity/user', {method:'PUT', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({data:{booking_unlocked:true}})});
+    if (result.ok) user.user_metadata = Object.assign({},user.user_metadata,{booking_unlocked:true});
+  } catch (error) { console.warn("Synchronisation de la réservation indisponible"); } finally { savingBookingFor = null; }
+}
 function getStepperState() {
   try {
-    var raw = localStorage.getItem('scantorenov_stepper');
+    var raw = localStorage.getItem('scantorenov_stepper:' + bookingKey());
     return raw ? JSON.parse(raw) : { validated: [] };
   } catch(e) { return { validated: [] }; }
 }
 
 function saveStepperState(state) {
-  localStorage.setItem('scantorenov_stepper', JSON.stringify(state));
+  localStorage.setItem('scantorenov_stepper:' + bookingKey(), JSON.stringify(state));
 }
 
 function initStepper() {
@@ -4029,11 +4054,7 @@ function renderStepper() {
     }
   }
 
-  // -- Bouton callback --
-  var callbackEl = document.getElementById('callbackSection');
-  if (callbackEl) {
-    callbackEl.style.display = (validatedCount >= STEPPER_TOTAL) ? '' : 'none';
-  }
+  if (validatedCount === STEPPER_TOTAL) unlockBooking();
 }
 
 /* ── Déverrouille une étape (appelé par les actions mock) ── */
@@ -6513,12 +6534,16 @@ async function handleScanAppointmentBooked(appointment) {
 function initSlotPickers() {
   var fallback = document.getElementById('historyBookingFallback');
   if (fallback) fallback.hidden = !!currentClientId;
-  if (!slotPickers.phoneHistory && document.getElementById('phoneBookingHistory').parentElement.open) {
+  if (bookingUnlocked() && !slotPickers.phoneHistory && document.getElementById('phoneBookingHistory').parentElement.open) {
     slotPickers.phoneHistory = createSlotPicker('phoneBookingHistory', {
       type: 'phone_call', heading: 'Réserver un entretien téléphonique',
       description: 'Choisissez une date et un horaire.', slotsSubtitle: 'Créneaux disponibles',
       confirmLabel: 'Confirmer ce créneau', clientId: currentClientId, clientMessage: bookingClientMessage,
-      onConfirm: submitPhoneAppointment, onBooked: handlePhoneAppointmentBooked
+      onConfirm: submitPhoneAppointment, onBooked: async function(appointment, picker) {
+        await handlePhoneAppointmentBooked(appointment);
+        picker.reset();
+        document.getElementById('permanentBooking').open = false;
+      }
     });
   }
   if (!slotPickers.phonePrimary) {
