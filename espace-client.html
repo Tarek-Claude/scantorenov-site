@@ -2623,6 +2623,11 @@
           <span class="appointments-icon">📅</span>
           <h3>Vos rendez-vous programmés</h3>
         </div>
+        <details style="margin-bottom:20px" ontoggle="if(this.open) initSlotPickers()">
+          <summary class="callback-btn">Prendre rendez-vous</summary>
+          <div id="phoneBookingHistory" class="slot-picker-mount"></div>
+          <p id="historyBookingFallback" hidden><a href="./dossiers-dev.html">Réserver depuis mon dossier Supabase</a></p>
+        </details>
         <div class="appointments-table-container" id="appointmentsTableContainer">
           <table class="appointments-table" id="appointmentsTable" style="display:none;">
             <thead>
@@ -3248,7 +3253,7 @@ function setAuthLoginFeedback(message, isError) {
 }
 
 function setSlotPickerClientContext(clientId, message) {
-  var pickerIds = ['phonePrimary', 'phoneSecondary', 'scan'];
+  var pickerIds = ['phonePrimary', 'phoneSecondary', 'phoneHistory', 'scan'];
   if (!slotPickers) slotPickers = {};
   currentClientId = clientId || null;
   bookingClientMessage = message || '';
@@ -6506,6 +6511,16 @@ async function handleScanAppointmentBooked(appointment) {
 }
 
 function initSlotPickers() {
+  var fallback = document.getElementById('historyBookingFallback');
+  if (fallback) fallback.hidden = !!currentClientId;
+  if (!slotPickers.phoneHistory && document.getElementById('phoneBookingHistory').parentElement.open) {
+    slotPickers.phoneHistory = createSlotPicker('phoneBookingHistory', {
+      type: 'phone_call', heading: 'Réserver un entretien téléphonique',
+      description: 'Choisissez une date et un horaire.', slotsSubtitle: 'Créneaux disponibles',
+      confirmLabel: 'Confirmer ce créneau', clientId: currentClientId, clientMessage: bookingClientMessage,
+      onConfirm: submitPhoneAppointment, onBooked: handlePhoneAppointmentBooked
+    });
+  }
   if (!slotPickers.phonePrimary) {
     slotPickers.phonePrimary = createSlotPicker('phoneBookingCalendarPrimary', {
       type: 'phone_call',
