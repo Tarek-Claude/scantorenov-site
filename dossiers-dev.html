@@ -1,0 +1,38 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scantorenov · Mes dossiers</title>
+<style>body{max-width:48rem;margin:3rem auto;padding:1rem;font:1rem/1.6 system-ui;color:#254133}label,select,input,button{display:block;margin:.6rem 0}input,button,select{font:inherit;padding:.45rem}button{cursor:pointer}</style>
+<h1>Mes dossiers de rénovation</h1><p id="message" role="status"></p>
+<form id="login"><label>Adresse e-mail<input id="email" type="email" required></label><button>Recevoir un lien de connexion</button></form>
+<section id="portal" hidden><label>Dossier<select id="folder"></select></label><h2>Mes rendez-vous</h2><ul id="appointments"></ul>
+<form id="booking"><label>Objet<select id="kind"><option value="phone_call">Appel découverte</option><option value="scan_3d">Visite de scan</option><option value="phone_offer">Présentation de l’offre</option></select></label>
+<label>Créneau<select id="slot" required></select></label><button>Réserver</button></form><button id="logout">Déconnexion</button></section>
+<script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const el=id=>document.getElementById(id);
+let db;
+function check(result){if(result.error)throw result.error;return result.data}
+function run(fn){return async event=>{event?.preventDefault();try{await fn()}catch(error){el('message').textContent=error.message}}}
+const date=value=>new Date(value).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
+async function refresh(){
+ const id=el('folder').value;
+ el('appointments').replaceChildren();el('slot').replaceChildren();
+ if(!id)return;
+ const rows=check(await db.from('rendez_vous').select('id,debut,statut').eq('dossier_id',id).order('debut'));
+ const slots=check(await db.rpc('creneaux_libres'));
+ if(id!==el('folder').value)return;
+ for(const r of rows){const li=document.createElement('li');li.textContent=date(r.debut)+' · '+r.statut;
+ if(r.statut==='confirme' && new Date(r.debut)>new Date()){const b=document.createElement('button');b.textContent='Annuler';b.onclick=run(async()=>{check(await db.rpc('annuler_rdv',{p_rdv:r.id}));await refresh()});li.append(b)}el('appointments').append(li)}
+ for(const s of slots)el('slot').add(new Option(date(s.debut)+' – '+date(s.fin),s.id));
+}
+el('login').onsubmit=run(async()=>{check(await db.auth.signInWithOtp({email:el('email').value,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}}));el('message').textContent='Consultez votre messagerie.'});
+el('folder').onchange=run(refresh);
+el('booking').onsubmit=run(async()=>{check(await db.rpc('reserver',{p_dossier:el('folder').value,p_creneau:el('slot').value,p_type:el('kind').value}));el('message').textContent='Votre rendez-vous est confirmé.';await refresh()});
+el('logout').onclick=run(async()=>{check(await db.auth.signOut());location.reload()});
+run(async()=>{const res=await fetch('/.netlify/functions/dossiers-config');if(!res.ok)throw Error(await res.text());const cfg=await res.json();db=createClient(cfg.url,cfg.key);
+ if(!check(await db.auth.getSession()).session)return;
+ el('login').hidden=true;el('portal').hidden=false;
+ const folders=check(await db.from('dossiers').select('id,reference,objet').order('reference'));
+ for(const f of folders)el('folder').add(new Option(f.reference+' · '+f.objet,f.id));
+ if(!folders.length)el('message').textContent='Aucun dossier associé à votre compte.';
+ await refresh()})();
+</script></html>
