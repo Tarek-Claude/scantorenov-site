@@ -3418,6 +3418,7 @@ async function handleAuthLoginSubmit(event) {
 
 async function showDashboard(user) {
   currentUser = user;
+  readCallbackAccess(user);
   await ensureIdentityAccessToken();
   document.getElementById('authGuard').style.display = 'none';
   document.getElementById('dashNav').style.display = '';
@@ -3714,7 +3715,7 @@ function renderPhase3(project) {
     initStepper();
   } else {
     if (stepperEl) stepperEl.style.display = 'none';
-    if (callbackEl) callbackEl.style.display = currentPhase <= 3 ? '' : 'none';
+    displayCallback();
   }
 
   // B-4a: Load confirmed appointments for phase 3+
@@ -3752,6 +3753,7 @@ async function loadAppointments() {
 }
 
 function renderAppointmentsTable(appointments) {
+  if ((appointments || []).some(function(a) { return a && a.type === 'phone_call' && a.client_id === currentClientId; })) enableCallback();
   const table = document.getElementById('appointmentsTable');
   const tbody = document.getElementById('appointmentsTableBody');
   const noMsg = document.getElementById('noAppointmentsMsg');
@@ -3929,15 +3931,53 @@ var stepperCurrent = 0;
 var STEPPER_TOTAL = 4;
 var stepUnlocked = [false, false, false, false]; // état de déverrouillage par action
 
+// Le droit d'afficher le calendrier suit le compte Identity.
+function callbackAllowed() {
+  return !!(currentUser && (currentUser.user_metadata || {}).callback_enabled);
+}
+function displayCallback() {
+  var el = document.getElementById('callbackSection');
+  if (el) el.style.display = callbackAllowed() ? '' : 'none';
+}
+async function readCallbackAccess(user) {
+  try {
+    var token = await ensureIdentityAccessToken();
+    if (!token || currentUser !== user) return;
+    var response = await fetch('/.netlify/identity/user', {headers:{Authorization:'Bearer '+token},cache:'no-store'});
+    if (!response.ok) return;
+    var fresh = await response.json();
+    if (currentUser === user && fresh.id === user.id && (fresh.user_metadata || {}).callback_enabled) {
+      user.user_metadata = Object.assign({},user.user_metadata,{callback_enabled:true});
+      displayCallback();
+    }
+  } catch(e) { console.warn('Lecture du parcours indisponible'); }
+}
+var callbackSync = null;
+async function enableCallback() {
+  var user = currentUser;
+  if (!user || callbackAllowed() || callbackSync === user) return;
+  user.user_metadata = Object.assign({},user.user_metadata,{callback_enabled:true});
+  displayCallback();
+  callbackSync = user;
+  try {
+    var token = await ensureIdentityAccessToken();
+    if (!token || currentUser !== user) throw Error();
+    var response = await fetch('/.netlify/identity/user',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({data:{callback_enabled:true}})});
+    if (!response.ok) throw Error();
+  } catch(e) {
+    delete user.user_metadata.callback_enabled;
+    console.warn('Synchronisation du parcours indisponible');
+  } finally { if (callbackSync === user) callbackSync = null; }
+}
 function getStepperState() {
   try {
-    var raw = localStorage.getItem('scantorenov_stepper');
+    var raw = localStorage.getItem('scantorenov_stepper:' + (currentUser && (currentUser.id || currentUser.email)));
     return raw ? JSON.parse(raw) : { validated: [] };
   } catch(e) { return { validated: [] }; }
 }
 
 function saveStepperState(state) {
-  localStorage.setItem('scantorenov_stepper', JSON.stringify(state));
+  localStorage.setItem('scantorenov_stepper:' + (currentUser && (currentUser.id || currentUser.email)), JSON.stringify(state));
 }
 
 function initStepper() {
@@ -4027,7 +4067,8 @@ function renderStepper() {
   // -- Bouton callback --
   var callbackEl = document.getElementById('callbackSection');
   if (callbackEl) {
-    callbackEl.style.display = (validatedCount >= STEPPER_TOTAL) ? '' : 'none';
+    if (validatedCount >= STEPPER_TOTAL) enableCallback();
+    displayCallback();
   }
 }
 
@@ -4855,6 +4896,7 @@ function requestCallback() {
   btn.style.display = 'none';
   planning.style.display = 'block';
   initSlotPickers();
+  if (slotPickers.phoneSecondary) slotPickers.phoneSecondary.reset();
   planning.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -6471,6 +6513,8 @@ async function handlePhoneAppointmentBooked(appointment) {
   if (!appointment || !appointment.scheduledAt) return;
 
   currentPipelineStatus = 'call_requested';
+  enableCallback();
+  document.getElementById('callbackBtn').style.display = '';
   renderPhoneAppointmentStatus(appointment.scheduledAt);
   try {
     await checkAppointmentStatus();
