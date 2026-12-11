@@ -218,7 +218,7 @@ function pickBestEmailCandidate(candidates, normalizedEmail) {
     }
   }
 
-  return candidates[0];
+  return null;
 }
 
 async function resolveIdentityClient(options = {}) {
@@ -296,7 +296,23 @@ async function resolveIdentityClient(options = {}) {
   };
 }
 
+async function getVerifiedContext(event, context) {
+  if (context?.clientContext?.user) return context;
+  const token = event.headers?.['x-scantorenov-session'];
+  if (!token) return context;
+  const response = await fetch('https://scantorenov.com/.netlify/identity/user', {
+    headers: { Authorization: 'Bearer ' + token },
+    redirect: 'error',
+    signal: AbortSignal.timeout(6000)
+  });
+  if (!response.ok) throw createResolutionError(response.status === 401 || response.status === 403 ? 401 : 503, 'Vérification de la session indisponible');
+  const user = await response.json();
+  if (!user.id || !user.email || !user.confirmed_at) throw createResolutionError(401, 'Session non confirmée');
+  return { ...context, clientContext: { ...context?.clientContext, user } };
+}
+
 module.exports = {
+  getVerifiedContext,
   normalizeEmail,
   resolveIdentityClient
 };

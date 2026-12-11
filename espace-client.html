@@ -3322,7 +3322,7 @@ async function findOrCreateClientRecord(user, meta, appMeta) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + accessToken
+        [(location.hostname.endsWith('--scantorenov.netlify.app') ? 'X-Scantorenov-Session' : 'Authorization')]: location.hostname.endsWith('--scantorenov.netlify.app') ? accessToken : 'Bearer ' + accessToken
       }
     });
     var data = await readJsonResponse(response);
@@ -6722,7 +6722,7 @@ async function submitPhoneAppointment(slot) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': token ? 'Bearer ' + token : ''
+      [(location.hostname.endsWith('--scantorenov.netlify.app') ? 'X-Scantorenov-Session' : 'Authorization')]: location.hostname.endsWith('--scantorenov.netlify.app') ? token : 'Bearer ' + token
     },
     body: JSON.stringify({
       clientId: clientId,

@@ -1,4 +1,4 @@
-const { resolveIdentityClient } = require('./_identity-client');
+const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
 const { derivePortalPhase, enrichClientProgress } = require('./_admin-client-progress');
 const { normalizeClientStatus } = require('./_cockpit-config');
 
@@ -20,6 +20,12 @@ exports.handler = async (event, context) => {
       headers,
       body: JSON.stringify({ error: 'Method not allowed' }),
     };
+  }
+
+  try {
+    context = await getVerifiedContext(event, context);
+  } catch (error) {
+    return { statusCode: error.statusCode || 503, headers, body: JSON.stringify({ error: 'Impossible de vérifier la session' }) };
   }
 
   try {

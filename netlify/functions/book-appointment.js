@@ -1,7 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const { upsertClientPipeline } = require('./_client-pipeline');
 const { APPOINTMENT_RULES, findConflict, isSlotBookable } = require('./_appointment-utils');
-const { resolveIdentityClient } = require('./_identity-client');
+const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -44,6 +44,12 @@ exports.handler = async (event, context) => {
       headers,
       body: JSON.stringify({ error: 'Method not allowed' }),
     };
+  }
+
+  try {
+    context = await getVerifiedContext(event, context);
+  } catch (error) {
+    return { statusCode: error.statusCode || 503, headers, body: JSON.stringify({ error: 'Impossible de vérifier la session' }) };
   }
 
   const identityUser = context && context.clientContext ? context.clientContext.user : null;
