@@ -3,8 +3,8 @@
  * Marcel : assistant IA de rénovation
  *
  * Providers :
- *   1. Anthropic Claude Sonnet 4.5 (priorité — multimodal, vision)
- *   2. Together.ai / Llama 3.3 (fallback texte seul)
+ *   1. Anthropic Claude Sonnet 4.6 (priorité — multimodal, vision)
+ *   2. Together.ai / Qwen3.5 (fallback texte seul)
  *
  * Contexte stratifié :
  *   À chaque message, _marcel-context-builder.js recompose le prompt
@@ -186,7 +186,7 @@ function toAnthropicContent(content) {
 }
 
 /**
- * Transforme un message en string pour les providers non-multimodaux (Together/Llama).
+ * Transforme un message en string pour les providers non-multimodaux (Together).
  * Les URLs d'images deviennent des mentions textuelles.
  */
 function toTextOnlyContent(content) {
@@ -210,7 +210,7 @@ async function callAnthropic(messages, systemPrompt) {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const response = await client.messages.create({
-    model: 'claude-sonnet-4-5-20250929',
+    model: 'claude-sonnet-4-6',
     max_tokens: 2048,
     system: systemPrompt,
     messages: messages.slice(-30).map(m => ({
@@ -219,11 +219,13 @@ async function callAnthropic(messages, systemPrompt) {
     }))
   });
 
-  return response.content[0]?.text || "Je n'ai pas pu générer une réponse.";
+  const reply = response.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim();
+  if (!reply) throw new Error('Anthropic a renvoyé une réponse vide');
+  return reply;
 }
 
 /**
- * Appelle Together.ai / Llama 3.3 (fallback)
+ * Appelle Together.ai / Qwen3.5 (fallback)
  */
 async function callTogether(messages, systemPrompt) {
   const apiKey = process.env.TOGETHER_API_KEY;
@@ -236,7 +238,7 @@ async function callTogether(messages, systemPrompt) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+      model: 'Qwen/Qwen3.5-9B',
       max_tokens: 1024,
       messages: [
         { role: 'system', content: systemPrompt },
@@ -254,7 +256,9 @@ async function callTogether(messages, systemPrompt) {
   }
 
   const data = await response.json();
-  return data.choices[0]?.message?.content || "Je n'ai pas pu générer une réponse.";
+  const reply = data.choices?.[0]?.message?.content?.trim();
+  if (!reply) throw new Error('Together a renvoyé une réponse vide');
+  return reply;
 }
 
 exports.handler = async function(event) {
