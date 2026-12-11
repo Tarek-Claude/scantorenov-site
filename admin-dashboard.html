@@ -1622,14 +1622,12 @@
                                 <label style="font-size: 13px; font-weight: 600; display: block; margin-bottom: 8px;">ID du modèle Matterport</label>
                                 <div style="display: flex; gap: 8px;">
                                     <input type="text" id="matterportModelId" placeholder="Ex: SxQL3iGyoDo" style="flex: 1; min-width: 220px;">
-                                    <input type="text" id="matterportTokenId" placeholder="Matterport Token ID" style="flex: 1; min-width: 220px;">
-                                    <input type="password" id="matterportTokenSecret" placeholder="Matterport Token Secret" style="flex: 1; min-width: 220px;">
                                     <button class="action-button" onclick="retrieveMatterportAssets()" id="btnFetchMatterport" style="white-space: nowrap; font-size: 12px; padding: 8px 14px;">
                                         Récupérer
                                     </button>
                                 </div>
                                 <p style="font-size: 11px; color: var(--muted); margin-top: 6px;">
-                                    Matterport Model API : utilisez le couple Token ID + Token Secret depuis Dashboard Matterport &rarr; Developers &rarr; API Token, ou laissez ces champs vides pour utiliser les identifiants serveur s'ils sont configur&eacute;s.
+                                    L’identifiant sert à afficher la visite 3D. Ajoutez vos fichiers locaux dans la section ci-dessous.
                                 </p>
                             </div>
 
@@ -2399,16 +2397,6 @@
                 || storedMatterportData?.model_id
                 || extractMatterportModelId(client.matterport_iframe || client.matterport_url || '');
             document.getElementById('matterportModelId').value = resolvedMatterportModelId || '';
-
-            // Récupérer le token stocké en session
-            const storedTokenId = sessionStorage.getItem('mp_token_id');
-            const storedTokenSecret = sessionStorage.getItem('mp_token_secret');
-            if (storedTokenId) {
-                document.getElementById('matterportTokenId').value = storedTokenId;
-            }
-            if (storedTokenSecret) {
-                document.getElementById('matterportTokenSecret').value = storedTokenSecret;
-            }
 
             // Afficher la visite 3D si on a l'iframe ou l'URL
             if (client.matterport_iframe || client.matterport_url || client.matterport_model_id) {
@@ -3747,8 +3735,7 @@
             try {
                 const alive = await checkAgentLocal();
                 if (!alive) {
-                    console.log('Agent local non disponible — creation dossier ignoree');
-                    return;
+                    return false;
                 }
                 const res = await fetch(`${AGENT_LOCAL_URL}/creer-dossier`, {
                     method: 'POST',
@@ -3760,11 +3747,10 @@
                     })
                 });
                 const data = await res.json();
-                if (data.success) {
-                    console.log('Dossier local cree:', data.folder_name);
-                }
+                return res.ok && data.success === true;
             } catch (err) {
                 console.warn('Agent local erreur:', err.message);
+                return false;
             }
         }
 
@@ -4011,111 +3997,6 @@
             if (matterportInput) matterportInput.value = '';
         }
 
-        async function retrieveMatterportAssets() {
-            if (!currentClient) return;
-
-            const photosInput = document.getElementById('photosInput');
-            const plansInput = document.getElementById('plansInput');
-            const csvInput = document.getElementById('csvInput');
-            const matterportInput = document.getElementById('matterportIframeInput');
-            const tokenIdInput = document.getElementById('matterportTokenId');
-            const tokenSecretInput = document.getElementById('matterportTokenSecret');
-            const modelIdInput = document.getElementById('matterportModelId');
-
-            const photoFiles = Array.from(photosInput?.files || []);
-            const planFiles = Array.from(plansInput?.files || []);
-            const csvFile = csvInput?.files?.[0] || null;
-            const iframeValue = (matterportInput?.value || '').trim();
-            const tokenId = (tokenIdInput?.value || '').trim();
-            const tokenSecret = (tokenSecretInput?.value || '').trim();
-            let modelId = (modelIdInput?.value || '').trim();
-
-            if (!modelId && iframeValue) {
-                modelId = extractMatterportModelId(iframeValue);
-                if (modelId && modelIdInput) {
-                    modelIdInput.value = modelId;
-                }
-            }
-
-            const totalLocalSources = photoFiles.length + planFiles.length + (csvFile ? 1 : 0);
-            if (totalLocalSources === 0 && !modelId && !iframeValue) {
-                showErrorMessage('Ajoutez au moins une source locale ou un identifiant Matterport.');
-                return;
-            }
-
-            const email = currentClient.email;
-            if (!email) {
-                showErrorMessage('Email client manquant');
-                return;
-            }
-
-            if (tokenId && tokenSecret) {
-                sessionStorage.setItem('mp_token_id', tokenId);
-                sessionStorage.setItem('mp_token_secret', tokenSecret);
-            }
-
-            showMpSyncStatus('Recuperation unifiee en cours...', 'loading');
-
-            try {
-
-                // Upload photos
-                const photoUrls = [];
-                for (const f of photoFiles) {
-                    const url = await uploadSingleFile(email, f, 'photo');
-                    photoUrls.push(url);
-                }
-
-                // Upload plans
-                const planUrls = [];
-                for (const f of planFiles) {
-                    const url = await uploadSingleFile(email, f, 'plan');
-                    planUrls.push(url);
-                }
-
-                // Upload CSV as file
-                if (csvFile) {
-                    await uploadSingleFile(email, csvFile, 'csv');
-                }
-
-                // Sauvegarder iframe dans clients (admin-save-client)
-                if (iframeValue) {
-                    await adminFetch('/.netlify/functions/admin-save-client', {
-                        clientId: currentClient.id,
-                        fields: { matterport_iframe: iframeValue }
-                    });
-                }
-
-                // Sauvegarder photos_urls et plans_urls dans scans (admin-update-scan)
-                const scanFields = {};
-                if (photoUrls.length > 0) scanFields.photos_urls = photoUrls;
-                if (planUrls.length > 0) scanFields.plans_urls = planUrls;
-
-                if (Object.keys(scanFields).length > 0) {
-                    const scanResult = await adminFetch('/.netlify/functions/admin-update-scan', {
-                        clientId: currentClient.id,
-                        ...scanFields
-                    });
-                    if (scanResult.scan) {
-                        // Mettre à jour l'affichage avec les données du scan
-                        renderFilesSection({
-                            ...currentClient,
-                            photos_urls: scanResult.scan.photos_urls || [],
-                            plans_urls: scanResult.scan.plans_urls || []
-                        });
-                    }
-                }
-
-                showSuccessMessage(`${totalFiles} fichier(s) uploade(s) avec succes`);
-                photosInput.value = '';
-                plansInput.value = '';
-                csvInput.value = '';
-                matterportInput.value = '';
-            } catch (err) {
-                showErrorMessage('Erreur upload: ' + err.message);
-            }
-        }
-
-        // ========== UTILITIES ==========
         async function updateClientStatus(newStatus) {
             if (!currentClient) return;
             try {
@@ -4345,81 +4226,6 @@
                 showErrorMessage('Erreur de sauvegarde Matterport : ' + err.message);
             }
         }
-        async function fetchMatterportData() {
-            const modelId = document.getElementById('matterportModelId').value.trim();
-            const tokenId = document.getElementById('matterportTokenId').value.trim();
-            const tokenSecret = document.getElementById('matterportTokenSecret').value.trim();
-
-            if (!modelId) {
-                showErrorMessage('ID du modele Matterport requis');
-                return;
-            }
-
-            if (tokenId && tokenSecret) {
-                sessionStorage.setItem('mp_token_id', tokenId);
-                sessionStorage.setItem('mp_token_secret', tokenSecret);
-            }
-            showMpSyncStatus('Connexion a Matterport via le serveur...', 'loading');
-
-            try {
-                const payload = { modelId: modelId };
-                if (tokenId && tokenSecret) {
-                    payload.tokenId = tokenId;
-                    payload.tokenSecret = tokenSecret;
-                }
-
-                const syncData = await adminFetch('/.netlify/functions/admin-sync-matterport', payload);
-                const mpData = syncData && syncData.matterport ? syncData.matterport : null;
-
-                if (!mpData) {
-                    throw new Error('Aucune donnee Matterport retournee.');
-                }
-
-                if (currentClient) {
-                    matterportCache[currentClient.id] = mpData;
-                }
-
-                document.getElementById('matterportTabs').style.display = 'block';
-                renderMatterportData(mpData);
-                document.getElementById('matterportIframe').src =
-                    `https://my.matterport.com/show/?m=${modelId}`;
-
-                if (currentClient) {
-                    await saveMatterportToClient(modelId, mpData);
-                    const derivedStatus = normalizeDashboardStatus(getDashboardEffectiveStatus(currentClient));
-                    if (derivedStatus !== currentClient.status) {
-                        currentClient = { ...currentClient, status: derivedStatus };
-                        dashboardClients = dashboardClients.map(c =>
-                            c.id === currentClient.id ? currentClient : c
-                        );
-                    }
-                    renderClientProfile(currentClient);
-                    await syncCockpitTasks(currentClient.id);
-                    await loadClientTasks(currentClient.id);
-                    await loadDashboard();
-                }
-
-                // Auto-fill iframe field
-                const iframeField = document.getElementById('matterportIframeInput');
-                if (iframeField) {
-                    iframeField.value = `https://my.matterport.com/show/?m=${modelId}`;
-                }
-
-                // Create local client folder via agent local
-                await createLocalClientFolder();
-
-                showMpSyncStatus(
-                    `Synchronisation reussie - ${mpData.locations.length} panoramiques, ` +
-                    `${mpData.rooms.length} pieces, ${mpData.floorplans.length} plans recuperes`,
-                    'success'
-                );
-                setTimeout(hideMpSyncStatus, 6000);
-            } catch (err) {
-                console.error('Matterport sync error:', err);
-                showMpSyncStatus(`Erreur : ${err.message}`, 'error');
-            }
-        }
-
         function renderMatterportDataFromDb(matterportData) {
             // Afficher les données stockées en DB (format du script import-matterport.js)
             if (!matterportData) return;
@@ -4729,26 +4535,17 @@
             return result;
         }
 
-        function mergeMatterportPayloads({ modelId, iframeUrl, csvData, csvFileUrl, apiData, existingData }) {
-            const baseData = csvData ? { ...csvData } : (apiData ? { ...apiData } : null);
-            if (!baseData) return null;
-
-            // Toujours préserver les floorplans Matterport : depuis l'API si dispo, sinon depuis les données existantes
-            if (apiData?.floorplans && apiData.floorplans.length > 0) {
-                baseData.floorplans = apiData.floorplans;
-            } else if ((!baseData.floorplans || !baseData.floorplans.length) && existingData?.floorplans?.length) {
-                baseData.floorplans = existingData.floorplans;
-            }
-            if (apiData?.locations) baseData.locations = apiData.locations;
-            if (apiData?.rooms) baseData.rooms = apiData.rooms;
-            if (apiData?.model_name) baseData.model_name = apiData.model_name;
-            if (apiData?.model_id || modelId) baseData.model_id = apiData?.model_id || modelId;
-
-            baseData.source = csvData && apiData ? 'mixed' : (csvData ? 'csv_upload' : 'matterport_api');
-            baseData.synced_at = new Date().toISOString();
-            baseData.iframe_url = iframeUrl || baseData.iframe_url || '';
-            baseData.csv_file_url = csvFileUrl || baseData.csv_file_url || '';
-            return baseData;
+        function mergeMatterportPayloads({ modelId, iframeUrl, csvData, csvFileUrl, existingData }) {
+            if (!csvData) return null;
+            return {
+                ...existingData,
+                ...csvData,
+                model_id: modelId || existingData?.model_id || '',
+                source: existingData?.source === 'matterport_api' || existingData?.source === 'mixed' ? 'mixed' : 'csv_upload',
+                synced_at: new Date().toISOString(),
+                iframe_url: iframeUrl || '',
+                csv_file_url: csvFileUrl || existingData?.csv_file_url || ''
+            };
         }
 
         async function retrieveMatterportAssets() {
@@ -4758,16 +4555,12 @@
             const plansInput = document.getElementById('plansInput');
             const csvInput = document.getElementById('csvInput');
             const matterportInput = document.getElementById('matterportIframeInput');
-            const tokenIdInput = document.getElementById('matterportTokenId');
-            const tokenSecretInput = document.getElementById('matterportTokenSecret');
             const modelIdInput = document.getElementById('matterportModelId');
 
             const photoFiles = Array.from(photosInput?.files || []);
             const planFiles = Array.from(plansInput?.files || []);
             const csvFile = csvInput?.files?.[0] || null;
             const iframeValue = (matterportInput?.value || '').trim();
-            const tokenId = (tokenIdInput?.value || '').trim();
-            const tokenSecret = (tokenSecretInput?.value || '').trim();
             let modelId = (modelIdInput?.value || '').trim();
 
             if (!modelId && iframeValue) {
@@ -4777,21 +4570,10 @@
                 }
             }
 
-            const totalLocalSources = photoFiles.length + planFiles.length + (csvFile ? 1 : 0);
-            if (totalLocalSources === 0 && !modelId && !iframeValue) {
-                showErrorMessage('Ajoutez au moins une source locale ou un identifiant Matterport.');
-                return;
-            }
-
             const email = currentClient.email;
             if (!email) {
                 showErrorMessage('Email client manquant');
                 return;
-            }
-
-            if (tokenId && tokenSecret) {
-                sessionStorage.setItem('mp_token_id', tokenId);
-                sessionStorage.setItem('mp_token_secret', tokenSecret);
             }
 
             showMpSyncStatus('Recuperation unifiee en cours...', 'loading');
@@ -4863,29 +4645,12 @@
                     } catch (_) { /* agent absent — non-bloquant */ }
                 }
 
-                let liveMatterport = null;
-                let apiMatterportData = null;
-                if (modelId) {
-                    const payload = { modelId };
-                    if (tokenId && tokenSecret) {
-                        payload.tokenId = tokenId;
-                        payload.tokenSecret = tokenSecret;
-                    }
-                    const syncData = await adminFetch('/.netlify/functions/admin-sync-matterport', payload);
-                    liveMatterport = syncData?.matterport || null;
-                    apiMatterportData = buildMatterportDataFromApi(modelId, liveMatterport);
-                    if (currentClient?.id && liveMatterport) {
-                        matterportCache[currentClient.id] = liveMatterport;
-                    }
-                }
-
                 const iframeUrl = buildMatterportIframeUrl(modelId, iframeValue || currentClient.matterport_iframe || currentClient.matterport_url || '');
                 const mergedMatterportData = mergeMatterportPayloads({
                     modelId,
                     iframeUrl,
                     csvData,
                     csvFileUrl,
-                    apiData: apiMatterportData,
                     existingData: currentClient?.matterport_data || null
                 });
 
@@ -4916,7 +4681,7 @@
                 }
 
                 await selectClientById(currentClient.id);
-                await createLocalClientFolder();
+                const localFolderReady = await createLocalClientFolder();
                 await loadDashboard();
                 resetRetrieveInputs();
 
@@ -4924,13 +4689,12 @@
                 if (photoUrls.length > 0) summaryParts.push(`${photoUrls.length} photo(s) PC`);
                 if (planUrls.length > 0) summaryParts.push(`${planUrls.length} plan(s) local(aux)`);
                 if (csvData) summaryParts.push('CSV integre dans Dimensions');
-                if (apiMatterportData) {
-                    const panoCount = (apiMatterportData.locations || []).length;
-                    const floorplanCount = (apiMatterportData.floorplans || []).length;
-                    summaryParts.push(`Matterport: ${panoCount} panorama(s), ${floorplanCount} plan(s)`);
-                }
                 if (iframeUrl) summaryParts.push('iframe mise a jour');
-                if (summaryParts.length === 0) summaryParts.push('aucune nouvelle donnee');
+                if (localFolderReady) summaryParts.push('dossier PC disponible');
+                if (summaryParts.length === 0) {
+                    showMpSyncStatus('Aucun fichier à importer. Démarrez l’agent local pour créer le dossier PC.', 'error');
+                    return;
+                }
 
                 showMpSyncStatus(`Recuperation terminee : ${summaryParts.join(' ; ')}.`, 'success');
                 setTimeout(hideMpSyncStatus, 6000);
