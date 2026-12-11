@@ -2300,6 +2300,7 @@
     }
   </style>
     <script src="/js/matterport-visit.js"></script>
+  <link rel="stylesheet" href="/js/marcel-avant-projet.css">
 </head>
 <body>
 
@@ -3058,7 +3059,7 @@
         <input type="text" class="marcel-input" id="marcelInput"
                placeholder="D&#233;crivez vos envies, posez une question&#8230;"
                onkeydown="if(event.key==='Enter')sendMarcel()" />
-        <button class="marcel-send" onclick="generateVisual()" style="background:rgba(196,116,90,0.9);letter-spacing:0.06em;" title="G&#233;n&#233;rer un visuel IA &#224; partir de votre description">&#x1F3A8; Visuel</button>
+        <button class="marcel-send" onclick="openGuidedMarcelVisual()" style="background:rgba(196,116,90,0.9);letter-spacing:0.06em;" title="G&#233;n&#233;rer un visuel IA &#224; partir de votre description">&#x1F3A8; Visuel</button>
         <button class="marcel-send" onclick="sendMarcel()">Envoyer</button>
       </div>
     </div>
@@ -4794,6 +4795,12 @@ function renderExpertGallery() {
         '<span class="ws-checkbox-mark">&#10003;</span>' +
       '</label>' +
       '<img src="' + photo.url + '" alt="' + (photo.name || 'Photo') + '" loading="lazy" onclick="openLightbox(\'' + photo.url + '\')" />';
+    var designButton = document.createElement('button');
+    designButton.type = 'button';
+    designButton.className = 'marcel-btn-kontext';
+    designButton.textContent = 'Imaginer la pièce rénovée';
+    designButton.onclick = function() { openGuidedMarcelVisual(photo.url); };
+    div.appendChild(designButton);
     grid.appendChild(div);
   });
 }
@@ -5455,7 +5462,8 @@ function getLastClientPhotoUrl() {
   for (var i = marcelHistory.length - 1; i >= 0; i--) {
     var msg = marcelHistory[i];
     if (!msg || msg.role !== 'user') continue;
-    return extractImageUrlFromContent(msg.content);
+    var photo = extractImageUrlFromContent(msg.content);
+    if (photo) return photo;
   }
   return null;
 }
@@ -5593,7 +5601,7 @@ function appendKontextActionIfEligible(messageEl, assistantText) {
   button.className = 'marcel-btn-kontext';
   button.innerHTML = '&#127968; Visualiser cette pi&#232;ce r&#233;nov&#233;e';
   button.addEventListener('click', function() {
-    generateKontextVisual(imageUrl, assistantText, button);
+    openGuidedMarcelVisual(imageUrl);
   });
 
   action.appendChild(button);
@@ -7522,5 +7530,33 @@ document.head.appendChild(style);
   </div>
 </div>
 
+<script src="/js/marcel-avant-projet.js"></script>
+<script>
+function openGuidedMarcelVisual(preferredUrl, instructions) {
+  if (!currentClientId || !currentUser) {
+    showMarcelToast('Votre dossier est en cours de chargement.');
+    return;
+  }
+  var photos = (Array.isArray(wsExpertPhotos) ? wsExpertPhotos : []).slice();
+  var lastPhoto = getLastClientPhotoUrl();
+  if (lastPhoto && !photos.some(function(photo) { return photo.url === lastPhoto; })) {
+    photos.push({ url: lastPhoto, name: 'Dernière photo envoyée dans le chat' });
+  }
+  if (!photos.length) {
+    var draft = document.getElementById('marcelInput');
+    if (draft && draft.value.trim()) return generateVisual();
+    showMarcelToast('Choisissez une photo du dossier ou envoyez-en une à Marcel pour créer un Avant / Après.');
+    return;
+  }
+  var input = document.getElementById('marcelInput');
+  window.openMarcelAvantProjet({
+    id: currentClientId,
+    address: clientProject && clientProject.adresse,
+    photos: photos,
+    preferredUrl: preferredUrl || lastPhoto,
+    instructions: instructions || (input && input.value.trim())
+  });
+}
+</script>
 </body>
 </html>
