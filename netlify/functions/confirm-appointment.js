@@ -4,6 +4,11 @@ const { resolveIdentityClient } = require('./_identity-client');
 const { authorizeAdminRequest } = require('./_admin-session');
 const { upsertClientPipeline } = require('./_client-pipeline');
 
+const { findConflict, APPOINTMENT_RULES } = require('./_appointment-utils');
+const { isPromoPendingValidationAppointment } = require('./_promo-config');
+const { fetchClientPayments, buildPaymentAccessSummary } = require('./_payment-access');
+const { runScanConfirmation } = require('./confirm-scan');
+
 const SITE_URL = 'https://scantorenov.com';
 
 function getSupabaseAdmin() {
@@ -246,7 +251,6 @@ exports.handler = async (event, context) => {
     }
 
     const supabase = getSupabaseAdmin();
-    const resend = getResendClient();
     const body = JSON.parse(event.body || '{}');
     const { appointmentId, action, clientId: requestedClientId } = body;
 
@@ -288,7 +292,7 @@ exports.handler = async (event, context) => {
 
     const { data: existingAppointment, error: existingAppointmentError } = await supabase
       .from('appointments')
-      .select('id, client_id, type, status, scheduled_at, duration_minutes, location')
+      .select('id, client_id, type, status, scheduled_at, duration_minutes, location, notes')
       .eq('id', appointmentId)
       .eq('client_id', resolvedClientId)
       .maybeSingle();
@@ -328,6 +332,47 @@ exports.handler = async (event, context) => {
       }
     }
 
+    if (existingAppointment.type === 'scan_3d' && action === 'confirm') {
+      if (!['requested', 'confirmed'].includes(existingAppointment.status)) {
+        return { statusCode: 409, headers, body: JSON.stringify({ error: 'Ce rendez-vous ne peut plus être validé.' }) };
+      }
+      if (existingAppointment.status === 'requested') {
+        if (!isPromoPendingValidationAppointment(existingAppointment)) {
+          const payments = await fetchClientPayments(supabase, resolvedClientId);
+          if (!buildPaymentAccessSummary(payments).scanPaid) {
+            return { statusCode: 409, headers, body: JSON.stringify({ error: 'Le paiement du scan est encore en attente.' }) };
+          }
+        }
+        const start = new Date(existingAppointment.scheduled_at);
+        const duration = existingAppointment.duration_minutes || APPOINTMENT_RULES.scan_3d.durationMinutes;
+        const conflict = await findConflict(supabase, start, duration, { excludeAppointmentId: appointmentId });
+        if (conflict) {
+          return { statusCode: 409, headers, body: JSON.stringify({ error: 'Ce créneau chevauche un autre rendez-vous.' }) };
+        }
+        const { data, error } = await supabase.from('appointments')
+          .update({ status: 'confirmed', updated_at: new Date().toISOString() })
+          .eq('id', appointmentId).eq('client_id', resolvedClientId)
+          .eq('status', 'requested').select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          return { statusCode: 409, headers, body: JSON.stringify({ error: 'Le rendez-vous a changé. Rechargez le dossier.' }) };
+        }
+      }
+
+      let notifications;
+      try {
+        notifications = await runScanConfirmation({ clientId: resolvedClientId, appointmentId });
+      } catch (error) {
+        console.error('Notification scan:', error.message);
+      }
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({ appointmentConfirmed: true, clientEmailSent: Boolean(notifications?.clientDelivered) }),
+      };
+    }
+
+    const resend = getResendClient();
     const { data: apptData, error: updateError } = await supabase
       .from('appointments')
       .update({ status: newStatus, updated_at: new Date().toISOString() })

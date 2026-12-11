@@ -188,12 +188,14 @@ async function sendClientConfirmationEmail(resendClient, context) {
     </div>
   `;
 
-  return resendClient.emails.send({
+  const result = await resendClient.emails.send({
     from: getEmailFrom(),
     to: [client.email],
     subject: `Scan 3D confirmé - ${dateStr} à ${timeStr} - ScantoRenov`,
     html
   });
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
 }
 
 async function sendAdminNotificationEmail(resendClient, context) {
@@ -224,12 +226,14 @@ async function sendAdminNotificationEmail(resendClient, context) {
     </p>
   `;
 
-  return resendClient.emails.send({
+  const result = await resendClient.emails.send({
     from: getEmailFrom(),
     to: [getAdminNotificationEmail()],
     subject: `[SCAN CONFIRMÉ] ${fullName} - ${dateStr} ${timeStr}`,
     html
   });
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
 }
 
 async function runScanConfirmation(options = {}) {

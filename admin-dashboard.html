@@ -2645,7 +2645,9 @@
         function renderPendingPhoneRequests() {
             const panel = document.getElementById('pendingPhoneRequests');
             panel.replaceChildren();
-            const requests = currentClientAppointments.filter(a => a.type === 'phone_call' && a.status === 'requested');
+            const requests = currentClientAppointments.filter(a => a.status === 'requested' && (
+                a.type === 'phone_call' || (a.type === 'scan_3d' && (isPromoPendingScanAppointment(a) || currentClient?.payment_access?.scanPaid))
+            ));
             panel.style.display = requests.length ? 'block' : 'none';
             if (!requests.length) return;
             const heading = document.createElement('h3');
@@ -2654,9 +2656,12 @@
             for (const request of requests) {
                 const row = document.createElement('p');
                 const button = document.createElement('button');
-                button.textContent = 'Valider ce rendez-vous';
+                const isScan = request.type === 'scan_3d';
+                button.textContent = isScan ? 'Valider le RDV scan et envoyer le mail' : 'Valider le RDV téléphonique';
                 button.className = 'action-button';
-                button.onclick = () => confirmPhoneAppointment(request.id, request.client_id || currentClient.id, button);
+                button.onclick = () => isScan
+                    ? confirmScan(request.id, currentClient.id, button)
+                    : confirmPhoneAppointment(request.id, currentClient.id, button);
                 row.append(formatAppointmentDateTime(request.scheduled_at) + ' · ', button);
                 panel.append(row);
             }
@@ -2743,7 +2748,6 @@
                             </div>
                         </div>
                         <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                            <button class="action-button" onclick="confirmScan()">Valider le rendez-vous</button>
                             <button class="action-button" onclick="cancelScanRequest()" style="background-color:#C62828;">Refuser ce creneau</button>
                         </div>
                     `;
@@ -3681,26 +3685,24 @@
         }
 
 
-        async function confirmScan() {
-            if (!currentClient) return;
-
-            const pendingScanAppointment = getPrimaryPendingScanAppointment(currentClientAppointments);
-            if (!pendingScanAppointment) {
-                showErrorMessage('Aucun rendez-vous scan en attente de validation.');
-                return;
-            }
-
+        async function confirmScan(appointmentId, clientId, button) {
+            button.disabled = true;
             try {
-                await adminFetch('/.netlify/functions/confirm-appointment', {
-                    appointmentId: pendingScanAppointment.id,
-                    action: 'confirm',
-                    clientId: currentClient.id
+                const result = await adminFetch('/.netlify/functions/confirm-appointment', {
+                    appointmentId, action: 'confirm', clientId
                 });
-                showSuccessMessage('Rendez-vous scan validÃ©.');
-                await selectClientById(currentClient.id);
+                if (!result.clientEmailSent) {
+                    button.textContent = 'Réessayer l’envoi du mail';
+                    showErrorMessage('Rendez-vous scan validé. Le mail n’a pas pu être envoyé.');
+                    return;
+                }
+                showSuccessMessage('Rendez-vous scan validé. Mail envoyé au client.');
+                if (currentClient?.id === clientId) await selectClientById(clientId);
                 await loadDashboard();
             } catch (err) {
-                showErrorMessage('Erreur lors de la validation du scan: ' + err.message);
+                showErrorMessage('Erreur lors de la validation du scan : ' + err.message);
+            } finally {
+                button.disabled = false;
             }
         }
 
