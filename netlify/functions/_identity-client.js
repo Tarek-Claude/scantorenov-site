@@ -165,6 +165,7 @@ async function attachClientProgress(client) {
     if (scan.matterport_data) merged.matterport_data = merged.matterport_data || scan.matterport_data;
     if (scan.photos_urls) merged.photos_urls = scan.photos_urls;
     if (scan.plans_urls) merged.plans_urls = scan.plans_urls;
+    if (scan.matterport_data?.csv_file_url) merged.property_report_csv_url = scan.matterport_data.csv_file_url;
     if (Array.isArray(scan.photos_meta) && scan.photos_meta.length) merged.photos_meta = scan.photos_meta;
   }
 

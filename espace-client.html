@@ -963,6 +963,14 @@
       grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
       gap: 10px;
     }
+    .ws-report-file {
+      display: flex; flex-direction: column; justify-content: center;
+      gap: 6px; min-height: 84px; padding: 14px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); text-decoration: none;
+    }
+    .ws-report-file:hover, .ws-report-file:focus-visible { border-color: var(--green); }
+    .ws-report-file span { font-size: 0.78rem; color: var(--muted); }
     .ws-gallery-empty {
       padding: 28px; text-align: center; color: var(--muted);
       font-size: 0.82rem; font-style: italic;
@@ -2984,6 +2992,12 @@
     </div>
   </div>
 
+  <section class="section-block phase-section" id="propertyReport" data-min-phase="5" data-max-phase="99" data-virtual-tour-locked="true" aria-labelledby="propertyReportTitle">
+    <h2 class="section-title" id="propertyReportTitle">Rapport de propriété</h2>
+    <div class="ws-gallery-grid" id="propertyReportFiles"></div>
+    <p class="ws-gallery-empty" id="propertyReportEmpty">Les documents ajoutés à votre dossier apparaîtront ici.</p>
+  </section>
+
   <!-- Lightbox pour zoom -->
   <div class="ws-lightbox" id="wsLightbox" onclick="closeLightbox()">
     <button class="ws-lightbox-close">&times;</button>
@@ -3305,7 +3319,8 @@ function applySupabaseClientRecord(sb, appMeta) {
     matterport_data: sb.matterport_data || clientProject.matterport_data,
     photos_urls: sb.photos_urls || clientProject.photos_urls,
     photos_meta: (Array.isArray(sb.photos_meta) ? sb.photos_meta : clientProject.photos_meta),
-    plans_urls: sb.plans_urls || clientProject.plans_urls
+    plans_urls: sb.plans_urls || clientProject.plans_urls,
+    property_report_csv_url: sb.property_report_csv_url || sb.matterport_data?.csv_file_url
   };
   currentPipelineStatus = normalizePipelineStatus(sb.status || 'contact_submitted');
   var sbPhase = resolvePortalPhaseValue(sb.portal_phase != null ? sb.portal_phase : sb.phase, currentPipelineStatus);
@@ -4486,8 +4501,47 @@ function initWorkspaceVisual() {
 
   // 1. Charger les photos expert depuis Supabase
   loadExpertPhotos();
+  renderPropertyReport();
   // 2. Mise à jour du compteur
   updateSendBar();
+}
+
+function renderPropertyReport() {
+  const grid = document.getElementById('propertyReportFiles');
+  const empty = document.getElementById('propertyReportEmpty');
+  grid.replaceChildren();
+  const added = new Set();
+
+  function appendFile(value, label) {
+    if (typeof value !== 'string' || !value.trim()) return;
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      return;
+    }
+    if (url.protocol !== 'https:' || added.has(url.href)) return;
+    added.add(url.href);
+
+    const link = document.createElement('a');
+    link.className = 'ws-report-file';
+    link.href = url.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const title = document.createElement('strong');
+    title.textContent = label;
+    const action = document.createElement('span');
+    action.textContent = 'Ouvrir le fichier';
+    link.append(title, action);
+    grid.append(link);
+  }
+
+  const plans = Array.isArray(clientProject.plans_urls) ? clientProject.plans_urls : [];
+  plans.forEach((plan, index) => appendFile(typeof plan === 'string' ? plan : plan?.url,
+    plans.length > 1 ? 'Plan ' + (index + 1) : 'Plan'));
+  appendFile(clientProject.property_report_csv_url || clientProject.matterport_data?.csv_file_url,
+    'Fichier de dimensions (CSV)');
+  empty.hidden = added.size > 0;
 }
 
 /* ══ 1. GALERIE EXPERT (lecture seule, sélectionnable) ══ */
