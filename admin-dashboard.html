@@ -4581,11 +4581,12 @@
 
                 let csvData = null;
                 let csvFileUrl = '';
+                let csvUploadFailed = false;
                 if (csvFile) {
                     // CSV sélectionné manuellement
                     const csvText = await readFileAsText(csvFile);
-                    csvFileUrl = await uploadSingleFile(email, csvFile, 'csv');
                     csvData = parseMatterportCsvToData(csvText, currentClient.nom || 'Etat des lieux');
+                    csvFileUrl = await uploadSingleFile(email, csvFile, 'csv');
                 } else {
                     // Pas de CSV sélectionné : essayer de le lire depuis l'agent local (dossier dimensions/)
                     try {
@@ -4623,10 +4624,13 @@
                                     csvData = parseMatterportCsvToData(csvText, currentClient.nom || 'Etat des lieux');
                                     // Uploader aussi le CSV en storage pour persistance
                                     try {
-                                        const csvBlob = new Blob([csvText], { type: 'text/csv' });
+                                        const csvBlob = new Blob([bytes], { type: 'text/csv' });
                                         const csvFileObj = new File([csvBlob], csvFilename, { type: 'text/csv' });
                                         csvFileUrl = await uploadSingleFile(email, csvFileObj, 'csv');
-                                    } catch (_) { /* non-bloquant */ }
+                                    } catch (error) {
+                                        csvUploadFailed = true;
+                                        console.warn('Import du fichier CSV indisponible:', error.message);
+                                    }
                                 }
                             }
                         }
@@ -4684,6 +4688,10 @@
                     return;
                 }
 
+                if (csvUploadFailed) {
+                    showMpSyncStatus('Dimensions importées, mais le nouveau fichier CSV n’a pas été publié. Sélectionnez-le dans « Fichier CSV Matterport », puis cliquez sur « Récupérer ».', 'error');
+                    return;
+                }
                 showMpSyncStatus(`Recuperation terminee : ${summaryParts.join(' ; ')}.`, 'success');
                 setTimeout(hideMpSyncStatus, 6000);
             } catch (err) {

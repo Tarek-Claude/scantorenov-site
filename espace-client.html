@@ -3025,6 +3025,7 @@
     <h2 class="section-title" id="propertyReportTitle">Rapport de propriété</h2>
     <div class="ws-gallery-grid" id="propertyReportFiles"></div>
     <div id="propertyReportCsv"></div>
+    <p class="ws-report-status" id="propertyReportCsvEmpty" hidden>Le tableau des dimensions (CSV) n’est pas encore disponible.</p>
     <p class="ws-gallery-empty" id="propertyReportEmpty">Les documents ajoutés à votre dossier apparaîtront ici.</p>
   </section>
 
@@ -4740,6 +4741,7 @@ function renderPropertyReport() {
   appendFile(clientProject.property_report_csv_url || clientProject.matterport_data?.csv_file_url,
     'Tableau des dimensions (CSV)', 'Tableau des dimensions', true);
   empty.hidden = added.size > 0;
+  document.getElementById('propertyReportCsvEmpty').hidden = !added.size || csvContainer.childElementCount > 0;
 }
 
 /* ══ 1. GALERIE EXPERT (lecture seule, sélectionnable) ══ */

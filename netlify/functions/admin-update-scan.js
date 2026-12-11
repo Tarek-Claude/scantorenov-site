@@ -133,7 +133,7 @@ exports.handler = async function handler(event) {
     // Chercher le scan primaire existant du client
     const { data: existingScan } = await supabase
       .from('scans')
-      .select('id, photos_urls, plans_urls')
+      .select('id, photos_urls, plans_urls, matterport_data')
       .eq('client_id', clientId)
       .eq('is_primary', true)
       .maybeSingle();
@@ -168,7 +168,12 @@ exports.handler = async function handler(event) {
       payload.matterport_model_id = matterport_model_id;
     }
     if (matterport_data !== undefined) {
-      payload.matterport_data = matterport_data;
+      const existingCsvUrl = existingScan?.matterport_data?.csv_file_url;
+      payload.matterport_data = existingCsvUrl && matterport_data
+        && typeof matterport_data === 'object' && !Array.isArray(matterport_data)
+        && !Object.prototype.hasOwnProperty.call(matterport_data, 'csv_file_url')
+        ? { ...matterport_data, csv_file_url: existingCsvUrl }
+        : matterport_data;
     }
 
     // Validation photos_meta : l'URL annotée doit exister dans photos_urls

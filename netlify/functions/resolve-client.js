@@ -1,3 +1,4 @@
+const { createClient } = require('@supabase/supabase-js');
 const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
 const { derivePortalPhase } = require('./_admin-client-progress');
 const { normalizeClientStatus } = require('./_cockpit-config');
@@ -8,6 +9,30 @@ const headers = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Content-Type': 'application/json',
 };
+
+async function findStoredPropertyReportCsv(client, phase) {
+  if (phase < 5 || !(client.virtual_tour_unlocked || client.marcel_enabled === true)) return null;
+
+  // Les anciens imports ont parfois laissé le fichier dans Storage sans lien dans le scan.
+  // Le dossier est celui du client résolu par la session, jamais une valeur de la requête.
+  const email = client.email;
+  if (typeof email !== 'string' || !/^[^\s@/\\]+@[a-z0-9.-]+$/i.test(email)) return null;
+  const folder = email.replace('@', '_at_');
+  try {
+    const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+    const bucket = supabase.storage.from('plans');
+    const { data, error } = await bucket.list(folder, { search: 'csv_', limit: 100 });
+    if (error) throw error;
+    if (!Array.isArray(data) || data.length === 100) return null;
+    const files = data.filter(file => file.id && /^csv_[^/\\]+\.csv$/i.test(file.name));
+    // Plusieurs exports peuvent correspondre à des scans différents.
+    if (files.length !== 1) return null;
+    return bucket.getPublicUrl(folder + '/' + files[0].name).data.publicUrl;
+  } catch (error) {
+    console.warn('[resolve-client] Recherche du CSV historique indisponible:', error.message);
+    return null;
+  }
+}
 
 exports.handler = async (event, context) => {
   if (event.httpMethod === 'OPTIONS') {
@@ -38,8 +63,11 @@ exports.handler = async (event, context) => {
       enrichedClient.status || resolution.client.status || 'identity_created'
     ) || 'identity_created';
     const resolvedPhase = derivePortalPhase(enrichedClient, resolvedStatus);
+    const csvUrl = enrichedClient.property_report_csv_url || enrichedClient.matterport_data?.csv_file_url
+      || await findStoredPropertyReportCsv(enrichedClient, resolvedPhase);
     const client = {
       ...enrichedClient,
+      property_report_csv_url: csvUrl,
       phase: resolvedPhase,
       portal_phase: resolvedPhase,
       recorded_phase: resolution.client && resolution.client.phase !== undefined
