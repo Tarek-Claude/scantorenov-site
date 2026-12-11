@@ -36,6 +36,12 @@ function guessExtension(contentType, fallbackUrl) {
 }
 
 async function downloadImage(imageUrl) {
+  if (imageUrl.startsWith('data:')) {
+    const image = /^data:(image\/(?:png|jpeg|webp|avif));base64,([A-Za-z0-9+/=]+)$/.exec(imageUrl);
+    if (!image || image[2].length > 20_000_000) throw new Error('Image intégrée invalide ou trop volumineuse');
+    return { contentType: image[1], buffer: Buffer.from(image[2], 'base64') };
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
 
@@ -89,34 +95,27 @@ async function uploadToStorage({ supabaseUrl, supabaseKey, clientId, buffer, con
 }
 
 async function appendSimulationToClient(supabase, clientId, entry) {
-  // Lecture -> concat -> update (simple et atomique pour 1 seul rendu a la fois)
-  const { data, error: readError } = await supabase
-    .from('clients')
-    .select('simulations')
-    .eq('id', clientId)
-    .single();
+  // L'index suivant doit rester vide et la dernière simulation doit être
+  // celle qui vient d'être lue. Un append concurrent relance la lecture.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error: readError } = await supabase
+      .from('clients').select('simulations').eq('id', clientId).single();
+    if (readError) throw readError;
 
-  if (readError) {
-    // Colonne simulations potentiellement absente (migration non appliquee)
-    // On log et on sort silencieusement.
-    console.warn('[simulations-storage] lecture clients.simulations:', readError.message);
-    return false;
+    const current = Array.isArray(data.simulations) ? data.simulations : [];
+    let update = supabase.from('clients')
+      .update({ simulations: [...current, entry] }).eq('id', clientId)
+      .is('simulations->' + current.length, null);
+    if (current.length) {
+      const lastUrl = current[current.length - 1]?.url;
+      const column = 'simulations->' + (current.length - 1) + '->>url';
+      update = lastUrl ? update.eq(column, lastUrl) : update.not('simulations->' + (current.length - 1), 'is', null);
+    }
+    const { data: updated, error } = await update.select('id').maybeSingle();
+    if (error) throw error;
+    if (updated) return true;
   }
-
-  const current = Array.isArray(data && data.simulations) ? data.simulations : [];
-  const next = current.concat([entry]);
-
-  const { error: writeError } = await supabase
-    .from('clients')
-    .update({ simulations: next })
-    .eq('id', clientId);
-
-  if (writeError) {
-    console.warn('[simulations-storage] ecriture clients.simulations:', writeError.message);
-    return false;
-  }
-
-  return true;
+  throw new Error('Écritures simultanées sur les simulations du dossier');
 }
 
 /**

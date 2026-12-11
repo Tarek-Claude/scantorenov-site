@@ -5532,10 +5532,7 @@ function generateKontextVisual(imageUrl, assistantText, buttonEl) {
   container.appendChild(loadingDiv);
   container.scrollTop = container.scrollHeight;
 
-  fetch('/.netlify/functions/generate-image', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  requestMarcelImage({
       provider: 'together-kontext',
       prompt: prompt,
       imageUrl: imageUrl,
@@ -5543,7 +5540,6 @@ function generateKontextVisual(imageUrl, assistantText, buttonEl) {
       height: 1024,
       clientId: currentClientId,
       description: 'Rendu généré — variante possible pour votre pièce'
-    })
   })
   .then(function(r) {
     return r.json().then(function(data) {
@@ -5699,14 +5695,10 @@ function generateVisual() {
     : basePrompt + ', ' + text;
 
   // Appel via la Netlify Function (proxy sécurisé)
-  fetch('/.netlify/functions/generate-image', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  requestMarcelImage({
       prompt: fullPrompt,
       clientId: currentClientId,
       description: text
-    })
   })
   .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
   .then(function(result) {
@@ -7532,6 +7524,16 @@ document.head.appendChild(style);
 
 <script src="/js/marcel-avant-projet.js"></script>
 <script>
+async function requestMarcelImage(body) {
+  const token = await ensureIdentityAccessToken();
+  if (!token) throw new Error('Reconnectez-vous pour générer et enregistrer un visuel.');
+  return fetch('/.netlify/functions/generate-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Scantorenov-Session': token },
+    body: JSON.stringify(body)
+  });
+}
+
 function openGuidedMarcelVisual(preferredUrl, instructions) {
   if (!currentClientId || !currentUser) {
     showMarcelToast('Votre dossier est en cours de chargement.');
