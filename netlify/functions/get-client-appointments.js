@@ -1,10 +1,10 @@
 const { createClient } = require('@supabase/supabase-js');
-const { resolveIdentityClient } = require('./_identity-client');
+const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Scantorenov-Session',
   'Content-Type': 'application/json',
 };
 
@@ -34,6 +34,7 @@ exports.handler = async (event, context) => {
   }
 
   try {
+    context = await getVerifiedContext(event, context);
     const resolution = await resolveIdentityClient({
       context,
       createIfMissing: false

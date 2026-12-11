@@ -1,5 +1,5 @@
 const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
-const { derivePortalPhase, enrichClientProgress } = require('./_admin-client-progress');
+const { derivePortalPhase } = require('./_admin-client-progress');
 const { normalizeClientStatus } = require('./_cockpit-config');
 
 const headers = {
@@ -33,9 +33,7 @@ exports.handler = async (event, context) => {
       context,
       createIfMissing: true
     });
-    const appointments = Array.isArray(resolution.appointments) ? resolution.appointments : [];
-    const payments = Array.isArray(resolution.payments) ? resolution.payments : [];
-    const enrichedClient = enrichClientProgress(resolution.client, appointments, payments);
+    const enrichedClient = resolution.client;
     const resolvedStatus = normalizeClientStatus(
       enrichedClient.status || resolution.client.status || 'identity_created'
     ) || 'identity_created';

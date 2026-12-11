@@ -3287,7 +3287,7 @@ function applySupabaseClientRecord(sb, appMeta) {
   };
   currentPipelineStatus = normalizePipelineStatus(sb.status || 'contact_submitted');
   var sbPhase = resolvePortalPhaseValue(sb.portal_phase != null ? sb.portal_phase : sb.phase, currentPipelineStatus);
-  if (sbPhase && sbPhase > currentPhase) currentPhase = sbPhase;
+  if (sbPhase) currentPhase = sbPhase;
   if (sb.matterport_model_id) appMeta.matterport_id = sb.matterport_model_id;
   if (sb.matterport_iframe) appMeta.matterport_iframe = sb.matterport_iframe;
   if (sb.matterport_data) appMeta.matterport_data = sb.matterport_data;
@@ -3296,6 +3296,9 @@ function applySupabaseClientRecord(sb, appMeta) {
   if (sb.moe_accepted) appMeta.moe_accepted = sb.moe_accepted;
   if (sb.chantier) appMeta.chantier = sb.chantier;
   appMeta.virtual_tour_unlocked = window.__virtualTourUnlocked;
+  if (['onboarding_completed', 'call_requested', 'call_done', 'scan_scheduled', 'scan_payment_completed', 'scan_completed', 'analysis_ready', 'avant_projet_ready', 'avant_projet_transmitted', 'accompaniment_subscribed'].includes(currentPipelineStatus)) {
+    enableCallback();
+  }
   renderPhase(currentPhase, clientProject, appMeta);
 
   // Demarre (ou arrete) le polling de deblocage visite selon l'etat courant
@@ -3322,7 +3325,7 @@ async function findOrCreateClientRecord(user, meta, appMeta) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        [(location.hostname.endsWith('--scantorenov.netlify.app') ? 'X-Scantorenov-Session' : 'Authorization')]: location.hostname.endsWith('--scantorenov.netlify.app') ? accessToken : 'Bearer ' + accessToken
+        'X-Scantorenov-Session': accessToken
       }
     });
     var data = await readJsonResponse(response);
@@ -3446,7 +3449,7 @@ async function showDashboard(user) {
     }
   } catch (error) {
     console.error('showDashboard client sync error:', error);
-    setSlotPickerClientContext(null, "Impossible d'identifier votre dossier client.");
+    if (!currentClientId) setSlotPickerClientContext(null, "Impossible d'identifier votre dossier client.");
     hydrateBriefFromCache();
     checkBrief();
   }
@@ -4171,7 +4174,7 @@ async function fetchClientAppointments() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + accessToken
+        'X-Scantorenov-Session': accessToken
       },
       body: JSON.stringify({ clientId: currentClientId })
     });
@@ -4896,7 +4899,10 @@ function requestCallback() {
   btn.style.display = 'none';
   planning.style.display = 'block';
   initSlotPickers();
-  if (slotPickers.phoneSecondary) slotPickers.phoneSecondary.reset();
+  if (slotPickers.phoneSecondary) {
+    slotPickers.phoneSecondary.show();
+    slotPickers.phoneSecondary.reset();
+  }
   planning.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -6512,7 +6518,6 @@ function createSlotPicker(containerId, options) {
 async function handlePhoneAppointmentBooked(appointment) {
   if (!appointment || !appointment.scheduledAt) return;
 
-  currentPipelineStatus = 'call_requested';
   enableCallback();
   document.getElementById('callbackBtn').style.display = '';
   renderPhoneAppointmentStatus(appointment.scheduledAt);
@@ -6722,7 +6727,7 @@ async function submitPhoneAppointment(slot) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      [(location.hostname.endsWith('--scantorenov.netlify.app') ? 'X-Scantorenov-Session' : 'Authorization')]: location.hostname.endsWith('--scantorenov.netlify.app') ? token : 'Bearer ' + token
+      'X-Scantorenov-Session': token
     },
     body: JSON.stringify({
       clientId: clientId,

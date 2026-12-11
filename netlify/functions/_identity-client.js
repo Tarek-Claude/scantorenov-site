@@ -154,7 +154,7 @@ async function attachClientProgress(client) {
 
   // Merge scan fields: scan data takes priority over client columns (v3: matterport_model_id moved to scans)
   const merged = {
-    ...enrichClientProgress(client, appointments, payments),
+    ...client,
     payment_access: paymentAccess,
     virtual_tour_unlocked: paymentAccess.virtualTourUnlocked,
   };
@@ -167,7 +167,7 @@ async function attachClientProgress(client) {
   }
 
   return {
-    client: merged,
+    client: enrichClientProgress(merged, appointments, payments),
     appointments,
     payments,
   };
