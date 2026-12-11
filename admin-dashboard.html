@@ -2323,10 +2323,13 @@
             await selectClientById(clientId);
         }
 
+        let dossierSelection = 0;
         async function selectClientById(clientId) {
+            const selection = ++dossierSelection;
             try {
                 const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
-                if (data.client) {
+                if (selection !== dossierSelection) return;
+                if (data.client && data.client.id === clientId) {
                     if (chatHistoryClientId !== data.client.id) {
                         clearMarcelChat();
                     }
@@ -2347,8 +2350,10 @@
                     emptyState.style.display = 'none';
                     clientProfile.classList.add('active');
                     await bootstrapMarcelPanel();
-                    await syncCockpitTasks(currentClient.id);
-                    await loadClientTasks(currentClient.id, data.tasks || []);
+                    if (selection !== dossierSelection) return;
+                    await syncCockpitTasks(clientId);
+                    if (selection !== dossierSelection) return;
+                    await loadClientTasks(clientId, data.tasks || []);
                 }
             } catch (err) {
                 console.error('Error loading client:', err);
@@ -2450,8 +2455,8 @@
 
             let html = '';
             PIPELINE_STATUSES.forEach((status, idx) => {
-                const isCompleted = currentIndex >= 0 && idx <= currentIndex;
-                const isCurrent = currentIndex >= 0 && idx === currentIndex + 1;
+                const isCompleted = currentIndex >= 0 && idx < currentIndex;
+                const isCurrent = currentIndex >= 0 && idx === currentIndex;
                 const circleClass = isCompleted ? 'completed' : isCurrent ? 'current' : '';
                 const labelClass = isCompleted || isCurrent ? 'completed' : '';
 
@@ -2585,6 +2590,7 @@
                 let tasks = prefetchedTasks;
                 if (!Array.isArray(tasks)) {
                     const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
+                    if (currentClient?.id !== clientId || data.client?.id !== clientId) return;
                     tasks = data.tasks || [];
                     currentClientAppointments = data.appointments || [];
                     renderPendingPhoneRequests();
@@ -2928,6 +2934,7 @@
                 let tasks = prefetchedTasks;
                 if (!Array.isArray(tasks)) {
                     const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
+                    if (currentClient?.id !== clientId || data.client?.id !== clientId) return;
                     tasks = data.tasks || [];
                     currentClientAppointments = data.appointments || [];
                     renderPendingPhoneRequests();
