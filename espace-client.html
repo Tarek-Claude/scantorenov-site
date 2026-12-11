@@ -2314,6 +2314,7 @@
     </div>
 
     <!-- BARRE DE PROGRESSION DES PHASES -->
+    <p id="clientEffectiveStage" role="status" hidden></p>
     <div class="phase-progress" id="phaseProgress">
       <div class="phase-step" data-step="3">
         <div class="phase-dot">1</div>
@@ -3266,6 +3267,26 @@ function applySupabaseClientRecord(sb, appMeta) {
   if (!sb) return;
 
   setSlotPickerClientContext(sb.id, '');
+  var stageLabels = {
+    contact_submitted: 'Contact soumis',
+    identity_created: 'Compte créé',
+    onboarding_completed: 'Onboarding terminé',
+    call_requested: 'Rendez-vous téléphonique demandé',
+    call_done: 'Appel réalisé',
+    scan_scheduled: 'Validation du scan en attente',
+    scan_payment_completed: 'Paiement du scan reçu',
+    scan_completed: 'Scan réalisé',
+    analysis_ready: 'Analyse prête',
+    avant_projet_ready: 'Avant-projet prêt',
+    avant_projet_transmitted: 'Avant-projet transmis',
+    accompaniment_subscribed: 'Accompagnement souscrit',
+    paused: 'Dossier en pause',
+    abandoned: 'Dossier abandonné'
+  };
+  var stage = document.getElementById('clientEffectiveStage');
+  var label = stageLabels[normalizePipelineStatus(sb.status)];
+  stage.textContent = label ? 'Étape actuelle · ' + label : '';
+  stage.hidden = !label;
   window.__virtualTourUnlocked = !!(
     sb.virtual_tour_unlocked === true
     || (sb.payment_access && sb.payment_access.virtualTourUnlocked === true)
@@ -3432,6 +3453,7 @@ async function showDashboard(user) {
   var appMeta = user.app_metadata || {};
   setAuthLoginFeedback('', false);
   currentClientId = null;
+  document.getElementById('clientEffectiveStage').hidden = true;
   applyDashboardData(currentUser, meta, appMeta);
   initSlotPickers();
   setSlotPickerClientContext(null, 'Preparation de votre dossier client...');
