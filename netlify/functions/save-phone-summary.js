@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const { authorizeAdminRequest } = require('./_admin-session');
+const { upsertClientPipeline } = require('./_client-pipeline');
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -155,13 +156,26 @@ exports.handler = async function handler(event) {
       throw new Error(result.error ? result.error.message : 'Sauvegarde impossible');
     }
 
+    const { data: clientRecord, error: emailError } = await supabase
+      .from('clients')
+      .select('email')
+      .eq('id', clientId)
+      .single();
+    if (emailError || !clientRecord?.email) {
+      throw new Error(emailError?.message || 'Email client introuvable pour la mise à jour du parcours');
+    }
+
+    await upsertClientPipeline({
+      email: clientRecord.email,
+      fields: { phase: 4, call_notes: summary },
+      status: 'call_done',
+      strict: true,
+    });
+
     return {
       statusCode: 200,
       headers,
-      body: JSON.stringify({
-        success: true,
-        note: result.data,
-      }),
+      body: JSON.stringify({ success: true, note: result.data, status: 'call_done', phase: 4 }),
     };
   } catch (error) {
     console.error('[save-phone-summary] error:', error.message);
