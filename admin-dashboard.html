@@ -1477,6 +1477,7 @@
             font-weight: 600;
         }
     </style>
+    <script src="/js/matterport-visit.js"></script>
 </head>
 <body>
     <!-- AUTH SCREEN -->
@@ -2401,14 +2402,11 @@
             // Afficher la visite 3D si on a l'iframe ou l'URL
             if (client.matterport_iframe || client.matterport_url || client.matterport_model_id) {
                 document.getElementById('matterportTabs').style.display = 'block';
-                if (client.matterport_iframe && client.matterport_iframe.startsWith('http')) {
-                    document.getElementById('matterportIframe').src = client.matterport_iframe;
-                } else if (client.matterport_iframe) {
-                    document.getElementById('matterportIframe').srcdoc = client.matterport_iframe;
-                } else if (client.matterport_model_id) {
-                    document.getElementById('matterportIframe').src =
-                        `https://my.matterport.com/show/?m=${client.matterport_model_id}`;
-                }
+                const iframe = document.getElementById('matterportIframe');
+                iframe.removeAttribute('srcdoc');
+                const visitUrl = buildMatterportIframeUrl(client.matterport_model_id, client.matterport_iframe || client.matterport_url);
+                if (visitUrl) iframe.src = visitUrl;
+                else iframe.removeAttribute('src');
                 // Si on a des données Matterport en cache, les afficher
                 if (matterportCache[client.id]) {
                     renderMatterportData(matterportCache[client.id]);
@@ -2424,7 +2422,7 @@
 
             const iframeInput = document.getElementById('matterportIframeInput');
             if (iframeInput) {
-                iframeInput.value = client.matterport_iframe || client.matterport_url || storedMatterportData?.iframe_url || '';
+                iframeInput.value = buildMatterportIframeUrl(resolvedMatterportModelId, client.matterport_iframe || client.matterport_url || storedMatterportData?.iframe_url);
             }
 
             renderMatterportSection(client);
@@ -3779,22 +3777,12 @@
         }
 
         function extractMatterportModelId(value) {
-            const text = (value || '').trim();
-            if (!text) return '';
-            const match = text.match(/[?&]m=([A-Za-z0-9]+)/) || text.match(/\b([A-Za-z0-9]{8,})\b/);
-            return match ? match[1] : '';
+            const url = buildMatterportIframeUrl('', value);
+            return url ? new URL(url).searchParams.get('m') : '';
         }
 
         function buildMatterportIframeUrl(modelId, rawIframeValue) {
-            const rawValue = (rawIframeValue || '').trim();
-            if (rawValue.startsWith('http')) {
-                return rawValue;
-            }
-            const srcMatch = rawValue.match(/src="([^"]+)"/i);
-            if (srcMatch && srcMatch[1]) {
-                return srcMatch[1];
-            }
-            return modelId ? `https://my.matterport.com/show/?m=${modelId}` : '';
+            return window.scantoMatterportVisit(modelId, rawIframeValue);
         }
 
         function readFileAsText(file) {

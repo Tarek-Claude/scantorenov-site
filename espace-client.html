@@ -2262,6 +2262,7 @@
       color: #fff;
     }
   </style>
+    <script src="/js/matterport-visit.js"></script>
 </head>
 <body>
 
@@ -5640,18 +5641,11 @@ function initMatterportSection(appMeta) {
 
   var meta = appMeta || (currentUser && currentUser.app_metadata) || {};
 
-  // Priorité : 1) iframe complète Supabase, 2) model ID
-  var iframeSrc = meta.matterport_iframe || null;
-  var modelId = meta.matterport_id || null;
+  var iframeSrc = window.scantoMatterportVisit(meta.matterport_id, meta.matterport_iframe);
   var iframeEl = document.getElementById('matterportIframe');
 
-  if (iframeSrc || modelId) {
-    // Iframe simple sans SDK — juste l'affichage de la visite
-    if (iframeSrc) {
-      iframeEl.src = iframeSrc;
-    } else {
-      iframeEl.src = 'https://my.matterport.com/show/?m=' + modelId + '&play=1&qs=1';
-    }
+  if (iframeSrc) {
+    iframeEl.src = iframeSrc;
     frameEl.style.display = '';
     pendingEl.style.display = 'none';
 
