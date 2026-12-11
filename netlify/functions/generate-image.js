@@ -16,9 +16,12 @@
  */
 
 const { persistSimulation } = require('./_simulations-storage');
+const { getVerifiedContext, resolveIdentityClient } = require('./_identity-client');
 
 const PROVIDER = process.env.IMAGE_PROVIDER || 'together';
 const KONTEXT_PROVIDER = 'together-kontext';
+const FLUX2_PROVIDER = 'together-flux2-pro';
+const FLUX2_MODEL = 'black-forest-labs/FLUX.2-pro';
 const DEFAULT_KONTEXT_SIZE = 1024;
 const KONTEXT_STEPS = 28;
 const KONTEXT_RETRY_BACKOFF_MS = 2000;
@@ -30,7 +33,7 @@ const KONTEXT_MODEL = process.env.TOGETHER_KONTEXT_MODEL || 'black-forest-labs/F
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Scantorenov-Session',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json'
 };
@@ -276,6 +279,62 @@ async function generateTogetherKontext(options) {
   throw new HttpError(500, 'Erreur inattendue sur together-kontext');
 }
 
+function flux2Dimension(value) {
+  const size = Number(value);
+  return Number.isFinite(size) && size > 0
+    ? Math.max(256, Math.min(1920, Math.round(size / 32) * 32))
+    : 1024;
+}
+
+async function generateTogetherFlux2({ prompt, imageUrl, width, height }) {
+  const source = validateImageSourceUrl(imageUrl);
+  const apiKey = process.env.TOGETHER_API_KEY;
+  if (!apiKey) throw new HttpError(503, 'Le service de rendu n’est pas configuré.');
+
+  const startedAt = Date.now();
+  let response;
+  try {
+    response = await fetch('https://api.together.ai/v1/images/generations', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: FLUX2_MODEL,
+        prompt,
+        reference_images: [source],
+        width: flux2Dimension(width),
+        height: flux2Dimension(height),
+        n: 1,
+        prompt_upsampling: false,
+        response_format: 'url',
+        output_format: 'jpeg'
+      })
+    });
+  } catch {
+    throw new HttpError(502, 'Le service de rendu est temporairement indisponible.');
+  }
+
+  if (!response.ok) {
+    console.warn(`[generate-image] flux2 status=${response.status} duration_ms=${Date.now() - startedAt}`);
+    if (response.status === 429) throw new HttpError(429, 'Le service de rendu est très sollicité.');
+    if (response.status === 402) throw new HttpError(503, 'Le service de rendu est temporairement indisponible.');
+    if (response.status === 400 || response.status === 422) {
+      throw new HttpError(422, 'Le moteur n’a pas pu traiter cette photo ou ces consignes.');
+    }
+    throw new HttpError(502, 'Le moteur de rendu n’a pas répondu correctement.');
+  }
+
+  const data = await response.json().catch(() => null);
+  const resultUrl = data?.data?.[0]?.url;
+  if (typeof resultUrl !== 'string' || !resultUrl.startsWith('https://')) {
+    throw new HttpError(502, 'Le moteur n’a pas renvoyé d’image.');
+  }
+  console.log(`[generate-image] flux2 ok duration_ms=${Date.now() - startedAt}`);
+  return { imageUrl: resultUrl, provider: FLUX2_PROVIDER };
+}
+
 async function generateFal(prompt) {
   const apiKey = process.env.FAL_API_KEY;
   if (!apiKey) throw new HttpError(500, 'FAL_API_KEY non configuree');
@@ -392,6 +451,7 @@ async function generateFallback() {
 const GENERATORS = {
   together: generateTogether,
   'together-kontext': generateTogetherKontext,
+  [FLUX2_PROVIDER]: generateTogetherFlux2,
   pollinations: generatePollinations,
   fal: generateFal,
   replicate: generateReplicate,
@@ -400,7 +460,7 @@ const GENERATORS = {
   fallback: generateFallback
 };
 
-exports.handler = async function(event) {
+exports.handler = async function(event, context) {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
   }
@@ -431,12 +491,27 @@ exports.handler = async function(event) {
     };
   }
 
-  const fullPrompt = requestedProvider === KONTEXT_PROVIDER
+  const isFlux2 = requestedProvider === FLUX2_PROVIDER;
+  const usesReference = isFlux2 || requestedProvider === KONTEXT_PROVIDER;
+  const fullPrompt = usesReference
     ? prompt
     : buildImagePrompt(prompt, body?.context);
 
   try {
-    const result = requestedProvider === KONTEXT_PROVIDER
+    let clientId = String(body?.clientId || '').trim();
+    if (isFlux2) {
+      if (!clientId) throw new HttpError(400, 'Dossier client requis.');
+      try {
+        const verified = await getVerifiedContext(event, context);
+        const resolution = await resolveIdentityClient({ context: verified, requestedClientId: clientId });
+        if (resolution.client.id !== clientId) throw new HttpError(403, 'Dossier non autorisé.');
+        clientId = resolution.client.id;
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(error.statusCode || 503, 'Impossible de vérifier le dossier. Reconnectez-vous puis réessayez.');
+      }
+    }
+    const result = usesReference
       ? await generator({
         prompt: fullPrompt,
         imageUrl: body?.imageUrl,
@@ -446,7 +521,6 @@ exports.handler = async function(event) {
       : await generator(fullPrompt);
 
     const ephemeralUrl = result.url || result.imageUrl;
-    const clientId = String(body?.clientId || '').trim();
     const description = String(body?.description || '').trim();
 
     // Re-hebergement Supabase Storage + persistance metadata.
@@ -485,7 +559,7 @@ exports.handler = async function(event) {
       })
     };
   } catch (error) {
-    const fallbackError = requestedProvider === KONTEXT_PROVIDER
+    const fallbackError = usesReference
       ? toHttpError(error, 500, 'Erreur lors de la generation du rendu')
       : toHttpError(error, 500, 'Erreur lors de la generation du visuel.');
 
