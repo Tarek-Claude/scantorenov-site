@@ -4284,7 +4284,7 @@ async function saveBriefToServer(brief) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + token
+      'X-Scantorenov-Session': token
     },
     body: JSON.stringify(brief)
   });
@@ -6785,7 +6785,7 @@ async function bookScanAppointment(slot) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': token ? 'Bearer ' + token : ''
+      'X-Scantorenov-Session': token || ''
     },
     body: JSON.stringify({
       clientId: clientId,
@@ -6837,7 +6837,7 @@ async function initiateScanPayment() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': token ? 'Bearer ' + token : ''
+        'X-Scantorenov-Session': token || ''
       },
       body: JSON.stringify({
         clientId: currentClientId,
@@ -6958,7 +6958,7 @@ async function applyScanPromoCode() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': token ? 'Bearer ' + token : ''
+        'X-Scantorenov-Session': token || ''
       },
       body: JSON.stringify({
         clientId: currentClientId,
@@ -7037,7 +7037,7 @@ async function initiateVisitPayment() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': token ? 'Bearer ' + token : ''
+        'X-Scantorenov-Session': token || ''
       },
       body: JSON.stringify({
         clientId: currentClientId,
@@ -7104,7 +7104,7 @@ async function applyVisitPromoCode() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': token ? 'Bearer ' + token : ''
+        'X-Scantorenov-Session': token || ''
       },
       body: JSON.stringify({
         clientId: currentClientId,

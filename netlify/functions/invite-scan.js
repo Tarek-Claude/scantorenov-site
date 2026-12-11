@@ -169,8 +169,19 @@ exports.handler = async (event) => {
     }
 
     const payments = await fetchClientPayments(supabase, client.id);
-    const effectiveClient = enrichClientProgress(client, appointments || [], payments);
 
+
+    const { data: phoneNote, error: phoneNoteError } = await supabase
+      .from('project_notes')
+      .select('summary, confirmed_surface, internal_notes')
+      .eq('client_id', client.id)
+      .eq('type', 'phone_summary')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (phoneNoteError && !isMissingTableError(phoneNoteError)) throw phoneNoteError;
+
+    const effectiveClient = enrichClientProgress(client, appointments || [], payments, Boolean(phoneNote?.summary?.trim()));
     if (effectiveClient.status !== 'call_done') {
       return {
         statusCode: 400,
@@ -178,15 +189,6 @@ exports.handler = async (event) => {
         body: JSON.stringify({ error: `Statut invalide : ${effectiveClient.status} (attendu: call_done)` }),
       };
     }
-
-    const { data: phoneNote } = await supabase
-      .from('project_notes')
-      .select('confirmed_surface, internal_notes')
-      .eq('client_id', effectiveClient.id)
-      .eq('type', 'phone_summary')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
 
     const scanDuration = getScanDurationLabel(phoneNote);
 

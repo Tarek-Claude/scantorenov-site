@@ -10,14 +10,14 @@ const {
   maskPromoCode,
   requireValidPromoCode,
 } = require('./_promo-config');
-const { resolveIdentityClient } = require('./_identity-client');
+const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
 const { buildPaymentAccessSummary, fetchClientPayments } = require('./_payment-access');
 const { getStatusRank, normalizeClientStatus } = require('./_cockpit-config');
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Scantorenov-Session',
   'Content-Type': 'application/json'
 };
 
@@ -91,15 +91,6 @@ exports.handler = async (event, context) => {
     };
   }
 
-  const identityUser = context && context.clientContext ? context.clientContext.user : null;
-  if (!identityUser) {
-    return {
-      statusCode: 401,
-      headers,
-      body: JSON.stringify({ error: 'Unauthorized' })
-    };
-  }
-
   let body;
   try {
     body = JSON.parse(event.body || '{}');
@@ -112,6 +103,7 @@ exports.handler = async (event, context) => {
   }
 
   try {
+    context = await getVerifiedContext(event, context);
     const requestedClientId = body.clientId;
     const productType = body.productType || 'scan_3d';
     if (!['scan_3d', 'virtual_tour'].includes(productType)) {

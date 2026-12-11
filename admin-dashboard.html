@@ -2324,7 +2324,7 @@
         }
 
         let dossierSelection = 0;
-        async function selectClientById(clientId) {
+        async function selectClientById(clientId, { startMarcel = true } = {}) {
             const selection = ++dossierSelection;
             try {
                 const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
@@ -2349,7 +2349,7 @@
                     autocomplete.classList.remove('show');
                     emptyState.style.display = 'none';
                     clientProfile.classList.add('active');
-                    await bootstrapMarcelPanel();
+                    if (startMarcel) await bootstrapMarcelPanel();
                     if (selection !== dossierSelection) return;
                     await syncCockpitTasks(clientId);
                     if (selection !== dossierSelection) return;
@@ -3435,7 +3435,7 @@
                 phoneSummaryDraft = buildPhoneSummaryDraftFromNote(data.note);
             }
 
-            if (currentClient?.id === clientId) await selectClientById(clientId);
+            if (currentClient?.id === clientId) await selectClientById(clientId, { startMarcel: false });
             await loadDashboard();
             return data;
         }
@@ -3444,9 +3444,14 @@
             if (!currentClient) return;
 
             try {
+                const clientId = currentClient.id;
                 await savePhoneSummaryForm();
+                if (currentClient?.id !== clientId) return;
                 clearMarcelChat();
-                await bootstrapMarcelPanel();
+                if (!await bootstrapMarcelPanel()) {
+                    throw new Error('Formulaire enregistré. Marcel n’a pas pu générer la synthèse.');
+                }
+                if (currentClient?.id !== clientId) return;
                 document.getElementById('chatPanel').scrollIntoView({ behavior: 'smooth' });
                 showSuccessMessage('Formulaire d appel enregistre et transmis a Marcel.');
             } catch (err) {
@@ -3595,8 +3600,9 @@
         }
 
         async function bootstrapMarcelPanel() {
-            if (!currentClient || !shouldShowMarcelForStatus(currentClient.status)) return;
-            if (chatHistory.length && chatHistoryClientId === currentClient.id) return;
+            if (!currentClient || !shouldShowMarcelForStatus(currentClient.status)) return false;
+            const clientId = currentClient.id;
+            if (chatHistory.length && chatHistoryClientId === clientId) return true;
 
             clearMarcelChat();
             chatHistoryClientId = currentClient.id;
@@ -3627,6 +3633,7 @@
                     throw new Error(data.error || 'Initialisation Marcel impossible');
                 }
 
+                if (currentClient?.id !== clientId) return false;
                 if (messagesEl) {
                     messagesEl.innerHTML = '';
                 }
@@ -3637,13 +3644,16 @@
                     { role: 'user', content: introPrompt },
                     { role: 'assistant', content: reply }
                 ];
+                return true;
             } catch (err) {
+                if (currentClient?.id !== clientId) return false;
                 console.error('Marcel bootstrap error:', err);
                 if (messagesEl) {
                     messagesEl.innerHTML = '';
                 }
                 addChatMessage('marcel', "Je n'ai pas reussi a charger la synthese initiale du dossier.");
                 chatHistory = [];
+                return false;
             }
         }
 
