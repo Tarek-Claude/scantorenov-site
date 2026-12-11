@@ -21,27 +21,36 @@
 
   function buildPrompt(room, changes) {
     const edits = fields.filter(([key]) => changes[key])
-      .map(([key, label]) => label + ' — ' + changes[key]);
-    return [
-      'Edit the supplied photograph of the actual property. Produce one realistic renovated view from the same camera viewpoint.',
-      'Keep the framing, perspective, room proportions, doors, windows and openings. Preserve all areas and furniture that are not targeted.',
-      'Treat the requested finishes as visual intentions. Do not add people, labels, borders or text.',
-      'Pièce — ' + room,
-      ...edits
-    ].join('\n');
+      .map(([key, label]) => ({ zone: label, modification: changes[key] }));
+    return JSON.stringify({
+      task: 'Edit image 1 in place to visualize the described renovation. Produce one realistic photograph.',
+      room,
+      edits,
+      constraints: [
+        'Apply each edit to its named surface or object. Use left and right from the camera viewpoint.',
+        'Preserve the camera position, framing, perspective, room proportions, doors, windows and openings.',
+        'Preserve all surfaces and objects that are outside the requested edits.',
+        'Do not add people, annotations, text or borders.'
+      ]
+    });
   }
 
-  async function renderVariant(room, changes, photo) {
+  async function renderVariant(room, changes, photo, clientId) {
+    const source = photo.src;
     const ratio = photo.naturalWidth && photo.naturalHeight
       ? photo.naturalWidth / photo.naturalHeight
       : 1;
     const size = value => Math.max(256, Math.round(value / 32) * 32);
+    const token = await window.ensureIdentityAccessToken();
+    if (!token) throw new Error('Reconnectez-vous pour générer un visuel.');
     const response = await fetch('/.netlify/functions/generate-image', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Scantorenov-Session': token },
       body: JSON.stringify({
-        provider: 'together-kontext',
-        imageUrl: photo.src,
+        provider: 'together-flux2-pro',
+        clientId,
+        description: room,
+        imageUrl: source,
         prompt: buildPrompt(room, changes),
         width: size(1024 * Math.min(1, ratio)),
         height: size(1024 * Math.min(1, 1 / ratio))
@@ -52,6 +61,10 @@
     if (response.status === 400 && /imageurl/i.test(data.error || '')) {
       throw new Error('Cette photo ne peut pas être traitée. Choisissez une autre photo du dossier.');
     }
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      throw new Error('Impossible de vérifier votre dossier. Reconnectez-vous puis réessayez.');
+    }
+    if (response.status === 422) throw new Error('Le moteur n’a pas pu traiter cette photo ou ces consignes. Essayez une autre vue.');
     const result = imageUrl(data.imageUrl || data.url);
     if (!response.ok || !result) throw new Error('Le rendu est indisponible. Vos consignes sont conservées.');
     return result;
@@ -183,10 +196,11 @@
     button.disabled = true;
     status('Marcel prépare votre visuel…');
     try {
-      const url = await renderVariant(room, changes, dialog.querySelector('.mp-before'));
+      const url = await renderVariant(room, changes, dialog.querySelector('.mp-before'), current.id);
       view.variants.push({ url, room, changes });
       view.visible = view.variants.length - 1;
       if (current === dossier && view === activeView()) {
+        field('compare').value = '0';
         updateVariants();
         status('Comparez la simulation à votre photo. Vérifiez le cadrage et les éléments à conserver.');
       }
@@ -289,7 +303,7 @@
       return;
     }
     if (!dialog) dialog = buildDialog();
-    if (!dossiers.has(id)) dossiers.set(id, { views: new Map(), retained: new Map(), pending: false });
+    if (!dossiers.has(id)) dossiers.set(id, { id, views: new Map(), retained: new Map(), pending: false });
     dossier = dossiers.get(id);
     dossier.address = address;
     field('photo').replaceChildren(...[...available].map(([url, name]) => new Option(name, url)));
