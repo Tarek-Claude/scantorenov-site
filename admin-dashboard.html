@@ -3329,7 +3329,7 @@
                         </div>
                     </div>
                     <div class="call-summary-actions">
-                        <button class="action-button" onclick="savePhoneSummaryForm()">Enregistrer le formulaire</button>
+                        <button class="action-button" onclick="savePhoneSummaryForm().then(() => showSuccessMessage('Formulaire enregistré.')).catch(error => showErrorMessage(error.message))">Enregistrer le formulaire</button>
                         <button class="action-button" onclick="sendPhoneSummaryToMarcel()" style="background-color:#3F6E52;">Envoyer le formulaire a Marcel</button>
                     </div>
                 </div>
@@ -3418,8 +3418,9 @@
                 throw new Error('Le resume de l echange est requis.');
             }
 
+            const clientId = currentClient.id;
             const data = await adminFetch('/.netlify/functions/save-phone-summary', {
-                clientId: currentClient.id,
+                clientId,
                 summary: phoneSummaryDraft.summary,
                 needs: phoneSummaryDraft.needs,
                 confirmedSurface: phoneSummaryDraft.confirmedSurface,
@@ -3429,12 +3430,13 @@
                 nextStep: phoneSummaryDraft.nextStep
             });
 
-            if (data && data.note) {
+            if (currentClient?.id === clientId && data?.note) {
                 upsertProjectNoteInMemory(data.note);
                 phoneSummaryDraft = buildPhoneSummaryDraftFromNote(data.note);
             }
 
-            renderActionPanel(currentClient, getDashboardEffectiveStatus(currentClient));
+            if (currentClient?.id === clientId) await selectClientById(clientId);
+            await loadDashboard();
             return data;
         }
 

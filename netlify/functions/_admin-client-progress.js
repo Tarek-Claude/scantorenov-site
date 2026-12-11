@@ -180,11 +180,17 @@ function deriveStatusFromAppointments(appointments, currentStatus, payments = []
   return derivedStatus;
 }
 
-function enrichClientProgress(client, appointments, payments = []) {
+function enrichClientProgress(client, appointments, payments = [], hasPhoneSummary = false) {
   if (!client || typeof client !== 'object') return client;
 
   const recordedStatus = client.status || null;
-  const inferredStatus = inferClientProgressStatus(client, recordedStatus);
+  const hasConfirmedCall = (appointments || []).some(appointment =>
+    appointment.type === 'phone_call' && ['confirmed', 'completed'].includes(appointment.status)
+  );
+  const statusAfterSummary = hasPhoneSummary && hasConfirmedCall
+    ? chooseFarthestStatus(recordedStatus, 'call_done')
+    : recordedStatus;
+  const inferredStatus = inferClientProgressStatus(client, statusAfterSummary);
   const effectiveStatus = deriveStatusFromAppointments(appointments, inferredStatus || recordedStatus, payments)
     || inferredStatus
     || recordedStatus

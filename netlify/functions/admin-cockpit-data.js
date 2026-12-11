@@ -71,9 +71,18 @@ exports.handler = async function handler(event) {
     let appointmentsByClientId = new Map();
     let paymentsByClientId = new Map();
     let scansByClientId = new Map();
+    let clientsWithPhoneSummary = new Set();
     const clientIds = (clients || []).map((client) => client.id).filter(Boolean);
 
     if (clientIds.length > 0) {
+      const { data: summaries, error: summaryError } = await supabase
+        .from('project_notes').select('client_id').eq('type', 'phone_summary')
+        .not('summary', 'is', null).neq('summary', '').in('client_id', clientIds);
+      if (summaryError && !isMissingTableError(summaryError)) {
+        console.warn('[admin-cockpit-data] lecture synthèses:', summaryError.message);
+      }
+      clientsWithPhoneSummary = new Set((summaries || []).map(note => note.client_id));
+
       const { data: scans, error: scansError } = await supabase
         .from('scans')
         .select('client_id,is_primary,photos_urls,plans_urls,matterport_model_id,matterport_data')
@@ -135,7 +144,7 @@ exports.handler = async function handler(event) {
         matterport_data: (scan && scan.matterport_data) || client.matterport_data || null,
       };
       return {
-        ...enrichClientProgress(merged, appointments, payments),
+        ...enrichClientProgress(merged, appointments, payments, clientsWithPhoneSummary.has(client.id)),
         pending_phone_requests: appointments.filter(a => a.type === 'phone_call' && a.status === 'requested')
           .map(({id, scheduled_at}) => ({id, scheduled_at})),
         payment_access: buildPaymentAccessSummary(payments, merged),

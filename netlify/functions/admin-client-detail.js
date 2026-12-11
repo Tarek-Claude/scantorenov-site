@@ -131,7 +131,8 @@ exports.handler = async function handler(event) {
 
     const payments = await fetchClientPayments(supabase, body.clientId);
     const enrichedClient = {
-      ...enrichClientProgress(mergedClient, appointments || [], payments),
+      ...enrichClientProgress(mergedClient, appointments || [], payments,
+        (projectNotes || []).some(note => note.type === 'phone_summary' && note.summary?.trim())),
       payment_access: buildPaymentAccessSummary(payments, mergedClient),
     };
     let activeTasks = tasks || [];

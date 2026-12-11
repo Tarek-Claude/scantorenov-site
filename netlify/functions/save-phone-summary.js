@@ -167,7 +167,6 @@ exports.handler = async function handler(event) {
 
     await upsertClientPipeline({
       email: clientRecord.email,
-      fields: { phase: 4, call_notes: summary },
       status: 'call_done',
       strict: true,
     });
@@ -175,7 +174,7 @@ exports.handler = async function handler(event) {
     return {
       statusCode: 200,
       headers,
-      body: JSON.stringify({ success: true, note: result.data, status: 'call_done', phase: 4 }),
+      body: JSON.stringify({ success: true, note: result.data }),
     };
   } catch (error) {
     console.error('[save-phone-summary] error:', error.message);

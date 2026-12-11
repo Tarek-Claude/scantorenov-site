@@ -133,10 +133,12 @@ async function attachClientProgress(client) {
   }
 
   const supabase = getSupabaseAdmin();
-  const [appointmentResult, paymentResult, scanResult] = await Promise.allSettled([
+  const [appointmentResult, paymentResult, scanResult, summaryResult] = await Promise.allSettled([
     fetchClientAppointments(client.id),
     fetchClientPayments(supabase, client.id),
     fetchPrimaryScan(supabase, client.id),
+    supabase.from('project_notes').select('id').eq('client_id', client.id)
+      .eq('type', 'phone_summary').not('summary', 'is', null).neq('summary', '').limit(1),
   ]);
   if (appointmentResult.status === 'rejected') {
     console.error('[identity-client] lecture rendez-vous indisponible:', appointmentResult.reason.message);
@@ -167,7 +169,8 @@ async function attachClientProgress(client) {
   }
 
   return {
-    client: enrichClientProgress(merged, appointments, payments),
+    client: enrichClientProgress(merged, appointments, payments,
+      summaryResult.status === 'fulfilled' && Boolean(summaryResult.value.data?.length)),
     appointments,
     payments,
   };
