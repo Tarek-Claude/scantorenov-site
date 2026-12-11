@@ -963,14 +963,43 @@
       grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
       gap: 10px;
     }
-    .ws-report-file {
-      display: flex; flex-direction: column; justify-content: center;
-      gap: 6px; min-height: 84px; padding: 14px;
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 8px; color: var(--text); text-decoration: none;
+    #propertyReportFiles {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+      margin-bottom: 16px;
     }
-    .ws-report-file:hover, .ws-report-file:focus-visible { border-color: var(--green); }
-    .ws-report-file span { font-size: 0.78rem; color: var(--muted); }
+    #propertyReportFiles:empty { display: none; }
+    .ws-report-file {
+      min-width: 0; padding: 14px; border: 1px solid var(--border);
+      border-radius: 8px; background: var(--card); color: var(--text);
+    }
+    .ws-report-file h3 { margin: 0; font-size: 1rem; }
+    .ws-report-actions {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+      margin-top: 12px;
+    }
+    .ws-report-open { color: var(--green); font-size: 0.85rem; }
+    .ws-report-download {
+      padding: 7px 12px; border-radius: 6px; border: 1px solid var(--green);
+      background: var(--card); color: var(--green); font: inherit;
+      font-size: 0.85rem; cursor: pointer;
+    }
+    .ws-report-download:disabled { opacity: 0.65; cursor: wait; }
+    .ws-report-preview {
+      display: block; width: 100%; height: 190px; margin-top: 10px;
+      border: 1px solid var(--border); border-radius: 6px;
+      background: white; object-fit: contain;
+    }
+    .ws-report-status { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+    .ws-report-table-wrap {
+      max-height: 420px; overflow: auto; margin-top: 12px;
+      border: 1px solid var(--border); border-radius: 6px;
+    }
+    .ws-report-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .ws-report-table th, .ws-report-table td {
+      padding: 8px 12px; text-align: left; vertical-align: top; white-space: pre-wrap;
+      border-bottom: 1px solid var(--border);
+    }
+    .ws-report-table th { position: sticky; top: 0; background: var(--card, white); }
     .ws-gallery-empty {
       padding: 28px; text-align: center; color: var(--muted);
       font-size: 0.82rem; font-style: italic;
@@ -2995,6 +3024,7 @@
   <section class="section-block phase-section" id="propertyReport" data-min-phase="5" data-max-phase="99" data-virtual-tour-locked="true" aria-labelledby="propertyReportTitle">
     <h2 class="section-title" id="propertyReportTitle">Rapport de propriété</h2>
     <div class="ws-gallery-grid" id="propertyReportFiles"></div>
+    <div id="propertyReportCsv"></div>
     <p class="ws-gallery-empty" id="propertyReportEmpty">Les documents ajoutés à votre dossier apparaîtront ici.</p>
   </section>
 
@@ -4506,13 +4536,107 @@ function initWorkspaceVisual() {
   updateSendBar();
 }
 
+function parsePropertyReportCsv(source) {
+  let csv = source.replace(/^\uFEFF/, '');
+  const separator = csv.match(/^sep=([,;\t])(?:\r\n|[\n\r])/i);
+  if (separator) csv = csv.slice(separator[0].length);
+  const firstRecord = csv.trimStart().match(/^(?:"(?:[^"]|"")*"|[^"\r\n])*/)?.[0] || '';
+  const unquoted = firstRecord.replace(/"(?:[^"]|"")*"/g, '');
+  const delimiter = separator?.[1] || [',', ';', '\t'].reduce((best, candidate) =>
+    unquoted.split(candidate).length > unquoted.split(best).length ? candidate : best);
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+
+  function finishRow() {
+    row.push(field);
+    if (row.some(value => value.trim())) rows.push(row);
+    row = [];
+    field = '';
+  }
+
+  for (let index = 0; index < csv.length; index++) {
+    const character = csv[index];
+    if (quoted) {
+      if (character !== '"') {
+        field += character;
+      } else if (csv[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else {
+        quoted = false;
+      }
+    } else if (character === '"' && field === '') {
+      quoted = true;
+    } else if (character === delimiter) {
+      row.push(field);
+      field = '';
+    } else if (character === '\r' || character === '\n') {
+      finishRow();
+      if (character === '\r' && csv[index + 1] === '\n') index++;
+    } else {
+      field += character;
+    }
+  }
+  finishRow();
+  return rows;
+}
+
+async function renderPropertyReportCsv(url, card, title) {
+  const status = document.createElement('p');
+  status.className = 'ws-report-status';
+  status.setAttribute('role', 'status');
+  status.textContent = 'Chargement du tableau…';
+  card.append(status);
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('CSV indisponible');
+    const rows = parsePropertyReportCsv(await response.text());
+    if (!rows.length) {
+      status.textContent = 'Le fichier CSV est vide.';
+      return;
+    }
+    const wrapper = document.createElement('div');
+    wrapper.className = 'ws-report-table-wrap';
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-labelledby', title.id);
+    const table = document.createElement('table');
+    table.className = 'ws-report-table';
+    table.setAttribute('aria-labelledby', title.id);
+    const head = table.createTHead().insertRow();
+    const body = table.createTBody();
+    const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+    for (let column = 0; column < width; column++) {
+      const header = document.createElement('th');
+      header.scope = 'col';
+      header.textContent = rows[0][column] || '';
+      head.append(header);
+    }
+    for (const values of rows.slice(1)) {
+      const row = body.insertRow();
+      for (let column = 0; column < width; column++) {
+        row.insertCell().textContent = values[column] || '';
+      }
+    }
+    wrapper.append(table);
+    status.replaceWith(wrapper);
+  } catch {
+    status.textContent = 'Impossible d’afficher le tableau. Vous pouvez télécharger le fichier CSV.';
+  }
+}
+
 function renderPropertyReport() {
   const grid = document.getElementById('propertyReportFiles');
+  const csvContainer = document.getElementById('propertyReportCsv');
   const empty = document.getElementById('propertyReportEmpty');
   grid.replaceChildren();
+  csvContainer.replaceChildren();
   const added = new Set();
 
-  function appendFile(value, label) {
+  function appendFile(value, label, fileName, isCsv = false) {
     if (typeof value !== 'string' || !value.trim()) return;
     let url;
     try {
@@ -4523,24 +4647,98 @@ function renderPropertyReport() {
     if (url.protocol !== 'https:' || added.has(url.href)) return;
     added.add(url.href);
 
-    const link = document.createElement('a');
-    link.className = 'ws-report-file';
-    link.href = url.href;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    const title = document.createElement('strong');
+    const card = document.createElement('article');
+    card.className = 'ws-report-file';
+    const title = document.createElement('h3');
     title.textContent = label;
-    const action = document.createElement('span');
-    action.textContent = 'Ouvrir le fichier';
-    link.append(title, action);
-    grid.append(link);
+    card.append(title);
+    const extension = url.pathname.match(/\.[a-z0-9]+$/i)?.[0] || '';
+
+    if (!isCsv) {
+      const isPdf = extension.toLowerCase() === '.pdf';
+      const preview = document.createElement(isPdf ? 'iframe' : 'img');
+      preview.className = 'ws-report-preview';
+      preview.loading = 'lazy';
+      if (isPdf) {
+        const previewUrl = new URL(url.href);
+        previewUrl.hash = 'page=1&toolbar=0&navpanes=0&view=Fit';
+        preview.title = 'Aperçu du document ' + label;
+        preview.src = previewUrl.href;
+      } else {
+        preview.alt = label;
+        preview.src = url.href;
+        preview.addEventListener('error', () => {
+          const message = document.createElement('p');
+          message.className = 'ws-report-status';
+          message.textContent = 'Aperçu indisponible.';
+          preview.replaceWith(message);
+        }, { once: true });
+      }
+      card.append(preview);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'ws-report-actions';
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'ws-report-download';
+    download.textContent = 'Télécharger';
+    download.setAttribute('aria-label', 'Télécharger ' + label);
+    actions.append(download);
+    if (!isCsv) {
+      const open = document.createElement('a');
+      open.className = 'ws-report-open';
+      open.href = url.href;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      open.textContent = 'Ouvrir en grand';
+      open.setAttribute('aria-label', 'Ouvrir en grand le document ' + label);
+      actions.append(open);
+    }
+    const downloadStatus = document.createElement('p');
+    downloadStatus.className = 'ws-report-status';
+    downloadStatus.setAttribute('role', 'status');
+    downloadStatus.hidden = true;
+    download.addEventListener('click', async () => {
+      download.disabled = true;
+      downloadStatus.hidden = true;
+      try {
+        const response = await fetch(url.href);
+        if (!response.ok) throw new Error('Fichier indisponible');
+        const objectUrl = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = fileName + (isCsv ? '.csv' : extension);
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      } catch {
+        downloadStatus.textContent = 'Téléchargement impossible. Veuillez réessayer.';
+        downloadStatus.hidden = false;
+      } finally {
+        download.disabled = false;
+      }
+    });
+    card.append(actions, downloadStatus);
+
+    if (isCsv) {
+      title.id = 'propertyReportCsvTitle';
+      csvContainer.append(card);
+      renderPropertyReportCsv(url.href, card, title);
+    } else {
+      grid.append(card);
+    }
   }
 
-  const plans = Array.isArray(clientProject.plans_urls) ? clientProject.plans_urls : [];
-  plans.forEach((plan, index) => appendFile(typeof plan === 'string' ? plan : plan?.url,
-    plans.length > 1 ? 'Plan ' + (index + 1) : 'Plan'));
+  const documents = Array.isArray(clientProject.plans_urls) ? clientProject.plans_urls : [];
+  documents.forEach((file, index) => {
+    const suffix = documents.length > 1 ? ' ' + (index + 1) : '';
+    appendFile(typeof file === 'string' ? file : file?.url,
+      'Relevé de surfaces' + suffix, 'Relevé de surfaces' + suffix);
+  });
   appendFile(clientProject.property_report_csv_url || clientProject.matterport_data?.csv_file_url,
-    'Fichier de dimensions (CSV)');
+    'Tableau des dimensions (CSV)', 'Tableau des dimensions', true);
   empty.hidden = added.size > 0;
 }
 
