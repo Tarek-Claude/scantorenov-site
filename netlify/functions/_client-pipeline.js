@@ -203,13 +203,14 @@ async function upsertClientPipeline(options) {
     throw new Error(`Supabase ecriture: ${error.message}`);
   }
 
+  const recordedStatus = normalizeClientStatus(data?.status);
+  persistedStatus = persistedStatus && recordedStatus === nextStatus;
   const reconciledClient = data || { ...(existingClient || {}), ...persistedPayload };
   if (nextStatus) {
     reconciledClient.status = nextStatus;
   }
-  reconciledClient.recorded_status = persistedStatus
-    ? nextStatus || null
-    : normalizeClientStatus(existingClient && existingClient.status) || null;
+  reconciledClient.recorded_status = recordedStatus
+    || normalizeClientStatus(existingClient?.status) || null;
 
   await safeReconcileClientTasks({
     supabase,

@@ -1,3 +1,4 @@
+const { getStatusRank, normalizeClientStatus } = require('./_cockpit-config');
 const { createClient } = require('@supabase/supabase-js');
 const { authorizeAdminRequest } = require('./_admin-session');
 const { enrichClientProgress } = require('./_admin-client-progress');
@@ -20,6 +21,30 @@ function getSupabaseAdmin() {
 
 function isMissingTableError(error) {
   return error && (error.code === '42P01' || error.code === 'PGRST205');
+}
+
+async function syncAnalysisStatus(supabase, client, effectiveStatus) {
+  if (effectiveStatus !== 'analysis_ready' || !Object.prototype.hasOwnProperty.call(client, 'status')) return null;
+  const recordedStatus = normalizeClientStatus(client.status);
+  const recordedRank = getStatusRank(recordedStatus);
+
+  // Un ancien scan peut subsister après un retour arrière.
+  // Le passage automatique exige un indice conservé sur la fiche active.
+  const hasPublishedAnalysis = client.marcel_enabled === true;
+  const hasLegacyActiveVisit = recordedStatus === 'contact_submitted'
+    && typeof client.matterport_iframe === 'string' && client.matterport_iframe.trim() !== '';
+  if ((!hasPublishedAnalysis && !hasLegacyActiveVisit) || (recordedStatus && recordedRank === -1)
+    || recordedRank >= getStatusRank(effectiveStatus)) return null;
+
+  let update = supabase.from('clients').update({ status: effectiveStatus }).eq('id', client.id);
+  update = client.status == null ? update.is('status', null) : update.eq('status', client.status);
+  update = hasPublishedAnalysis ? update.eq('marcel_enabled', true) : update.eq('matterport_iframe', client.matterport_iframe);
+  const { data, error } = await update.select('status').maybeSingle();
+  if (error) {
+    console.warn('[admin-client-detail] Alignement du statut indisponible:', error.message);
+    return null;
+  }
+  return data?.status || null;
 }
 
 exports.handler = async function handler(event) {
@@ -135,6 +160,9 @@ exports.handler = async function handler(event) {
         (projectNotes || []).some(note => note.type === 'phone_summary' && note.summary?.trim())),
       payment_access: buildPaymentAccessSummary(payments, mergedClient),
     };
+    const alignedStatus = await syncAnalysisStatus(supabase, client, enrichedClient.status);
+    if (alignedStatus) enrichedClient.recorded_status = alignedStatus;
+
     let activeTasks = tasks || [];
 
     if (!taskError) {

@@ -131,6 +131,13 @@ exports.handler = async function handler(event) {
       status: requestedStatus,
       strict: true,
     });
+    if (!result.persistedStatus) {
+      return {
+        statusCode: 409,
+        headers,
+        body: JSON.stringify({ error: 'Supabase n’a pas confirmé l’enregistrement du statut.' }),
+      };
+    }
 
     return {
       statusCode: 200,

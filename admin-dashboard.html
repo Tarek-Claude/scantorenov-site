@@ -2511,7 +2511,9 @@
             if (!panel) return;
 
             const effectiveStatus = normalizeDashboardStatus(currentStatus || getDashboardEffectiveStatus(client));
-            const recordedStatus = normalizeDashboardStatus(client && client.recorded_status);
+            const recordedStatus = STATUS_ALIASES[client?.recorded_status] || client?.recorded_status;
+            const hasRecordedStatus = PIPELINE_STATUSES.includes(recordedStatus)
+                || ['abandoned', 'paused'].includes(recordedStatus);
             const statuses = getReachedDashboardStatuses(client, effectiveStatus).slice().reverse();
 
             const cards = statuses.map((status) => {
@@ -2534,7 +2536,7 @@
                 `;
             }).join('');
 
-            const mismatchWarning = recordedStatus && recordedStatus !== effectiveStatus
+            const mismatchWarning = hasRecordedStatus && recordedStatus !== effectiveStatus
                 ? `
                     <div class="status-control-warning">
                         Le statut enregistre en base est <strong>${getStatusLabel(recordedStatus)}</strong>,
@@ -5369,7 +5371,8 @@
             try {
                 await adminFetch('/.netlify/functions/admin-save-client', {
                     clientId: currentClient.id,
-                    fields: { marcel_enabled: true }
+                    fields: { marcel_enabled: true },
+                    inferStatusFromFields: true
                 });
                 if (btn) { btn.innerHTML = '✓ Transmis !'; }
                 clearMarcelChat();
