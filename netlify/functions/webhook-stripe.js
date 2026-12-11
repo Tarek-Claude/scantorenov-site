@@ -125,7 +125,10 @@ async function ensureConfirmedScanAppointment(supabase, session, clientId) {
   const location = normalizeString(metadata.location);
   const eventTitle = normalizeString(metadata.event_title, 'Scan 3D Matterport');
 
-  if (!requestedStart || !isSlotBookable('scan_3d', requestedStart)) {
+  // Le délai de réservation s'apprécie à l'ouverture du paiement.
+  const checkoutStartedAt = new Date(Number(session.created) * 1000);
+  if (!requestedStart || !Number.isInteger(session.created) || session.created <= 0 ||
+      !isSlotBookable('scan_3d', requestedStart, checkoutStartedAt)) {
     throw new Error('webhook-stripe: creneau scan invalide dans les metadata Stripe');
   }
 
@@ -275,7 +278,7 @@ exports.handler = async (event) => {
     return { statusCode: 400, body: `Webhook error: ${err.message}` };
   }
 
-  if (stripeEvent.type === 'checkout.session.completed') {
+  if (stripeEvent.type === 'checkout.session.completed' && stripeEvent.data.object.payment_status === 'paid') {
     await handleCheckoutCompleted(stripeEvent.data.object);
   }
 
