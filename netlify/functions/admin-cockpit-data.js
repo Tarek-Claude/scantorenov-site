@@ -92,7 +92,7 @@ exports.handler = async function handler(event) {
 
       const { data: appointments, error: appointmentError } = await supabase
         .from('appointments')
-        .select('client_id,type,status,scheduled_at,notes')
+        .select('id,client_id,type,status,scheduled_at,notes')
         .in('client_id', clientIds);
 
       if (appointmentError && !isMissingTableError(appointmentError)) {
@@ -136,6 +136,8 @@ exports.handler = async function handler(event) {
       };
       return {
         ...enrichClientProgress(merged, appointments, payments),
+        pending_phone_requests: appointments.filter(a => a.type === 'phone_call' && a.status === 'requested')
+          .map(({id, scheduled_at}) => ({id, scheduled_at})),
         payment_access: buildPaymentAccessSummary(payments, merged),
       };
     });

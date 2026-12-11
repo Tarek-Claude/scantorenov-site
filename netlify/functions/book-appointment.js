@@ -15,6 +15,24 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_KEY
 );
 
+async function notifyRequest(appointment, email) {
+  const date = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'full', timeStyle: 'short' }).format(new Date(appointment.scheduled_at));
+  const messages = [
+    ['client', email, 'Votre demande de rendez-vous a été reçue', 'Votre demande pour le ' + date + ' (heure de Paris) est enregistrée. Vous recevrez une confirmation après validation.'],
+    ['admin', 'scantorenov@gmail.com', 'Rendez-vous téléphonique à valider', 'Une demande de ' + email + ' est enregistrée pour le ' + date + ' (heure de Paris). Validez-la dans le tableau de bord : https://scantorenov.com/admin-dashboard.html']
+  ];
+  await Promise.all(messages.map(async ([role, to, subject, text]) => {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(4500),
+        headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json', 'Idempotency-Key': 'appointment-request-' + appointment.id + '-' + role },
+        body: JSON.stringify({ from: 'ScantoRenov <avant-projet@scantorenov.com>', to: [to], subject, text })
+      });
+      if (!response.ok) console.error('Notification de demande refusée', appointment.id, role, response.status);
+    } catch { console.error('Notification de demande indisponible', appointment.id, role); }
+  }));
+}
+
 exports.handler = async (event, context) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
@@ -133,6 +151,7 @@ exports.handler = async (event, context) => {
       console.warn('book-appointment pipeline update failed:', updateError.message);
     }
 
+    await notifyRequest(appointment, identityUser.email);
     return {
       statusCode: 200,
       headers,

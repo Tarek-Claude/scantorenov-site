@@ -1528,6 +1528,10 @@
                 </div>
 
                 <div class="sidebar-section">
+                    <h3>Appels à valider</h3>
+                    <div class="pending-list" id="phoneRequestQueue"></div>
+                </div>
+                <div class="sidebar-section">
                     <h3>A traiter maintenant</h3>
                     <div class="pending-list" id="pendingList">
                         <div class="empty-state">
@@ -1600,6 +1604,7 @@
                     </div>
 
                     <!-- ACTION PANEL -->
+                    <section id="pendingPhoneRequests" class="action-panel" style="display:none"></section>
                     <div class="action-panel" id="actionPanel">
                         <!-- Dynamically populated -->
                     </div>
@@ -2189,6 +2194,21 @@
                     status: normalizeDashboardStatus(client.status)
                 }));
                 dashboardTasks = data.tasks || [];
+                const queue = document.getElementById('phoneRequestQueue');
+                queue.replaceChildren();
+                const requests = dashboardClients.flatMap(client =>
+                    (client.pending_phone_requests || []).map(request => ({client, request}))
+                ).sort((a, b) => Date.parse(a.request.scheduled_at) - Date.parse(b.request.scheduled_at));
+                for (const {client, request} of requests) {
+                    const row = document.createElement('p');
+                    const button = document.createElement('button');
+                    button.className = 'action-button';
+                    button.textContent = 'Valider';
+                    button.onclick = () => confirmPhoneAppointment(request.id, client.id, button);
+                    row.append((client.nom || client.email) + ' · ' + formatAppointmentDateTime(request.scheduled_at) + ' ', button);
+                    queue.append(row);
+                }
+                if (!requests.length) queue.textContent = 'Aucune demande en attente.';
 
                 renderDashboardStats(dashboardClients, dashboardTasks);
                 updatePendingList(dashboardClients, dashboardTasks);
@@ -2315,6 +2335,7 @@
                         status: normalizeDashboardStatus(data.client.status)
                     };
                     currentClientAppointments = data.appointments || [];
+                    renderPendingPhoneRequests();
                     currentClientPayments = data.payments || [];
                     currentClientProjectNotes = data.projectNotes || [];
                     dashboardClients = dashboardClients.map(client =>
@@ -2566,6 +2587,7 @@
                     const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
                     tasks = data.tasks || [];
                     currentClientAppointments = data.appointments || [];
+                    renderPendingPhoneRequests();
                     currentClientPayments = data.payments || [];
                     currentClientProjectNotes = data.projectNotes || [];
                     if (data.client) {
@@ -2614,26 +2636,40 @@
             }
         }
 
-        async function confirmPhoneAppointment() {
-            if (!currentClient) return;
-
-            const phoneAppointment = getPrimaryPhoneAppointment(currentClientAppointments);
-            if (!phoneAppointment) {
-                showErrorMessage('Aucun rendez-vous téléphonique actif à valider.');
-                return;
+        function renderPendingPhoneRequests() {
+            const panel = document.getElementById('pendingPhoneRequests');
+            panel.replaceChildren();
+            const requests = currentClientAppointments.filter(a => a.type === 'phone_call' && a.status === 'requested');
+            panel.style.display = requests.length ? 'block' : 'none';
+            if (!requests.length) return;
+            const heading = document.createElement('h3');
+            heading.textContent = 'Demandes de rendez-vous en attente';
+            panel.append(heading);
+            for (const request of requests) {
+                const row = document.createElement('p');
+                const button = document.createElement('button');
+                button.textContent = 'Valider ce rendez-vous';
+                button.className = 'action-button';
+                button.onclick = () => confirmPhoneAppointment(request.id, request.client_id || currentClient.id, button);
+                row.append(formatAppointmentDateTime(request.scheduled_at) + ' · ', button);
+                panel.append(row);
             }
+        }
 
+        async function confirmPhoneAppointment(id, clientId, button) {
+            if (!id || !clientId || button.disabled) return;
+            button.disabled = true;
             try {
                 await adminFetch('/.netlify/functions/confirm-appointment', {
-                    appointmentId: phoneAppointment.id,
-                    action: 'confirm',
-                    clientId: currentClient.id
+                    appointmentId: id, action: 'confirm', clientId
                 });
                 showSuccessMessage('Rendez-vous téléphonique confirmé.');
-                await selectClientById(currentClient.id);
+                if (currentClient && currentClient.id === clientId) await selectClientById(clientId);
                 await loadDashboard();
             } catch (err) {
-                showErrorMessage('Erreur lors de la validation du rendez-vous: ' + err.message);
+                showErrorMessage('Erreur lors de la validation du rendez-vous : ' + err.message);
+            } finally {
+                button.disabled = false;
             }
         }
 
@@ -2649,12 +2685,6 @@
 
             if (status === 'call_requested') {
                 if (phoneAppointment) {
-                    const validateButton = phoneAppointment.status !== 'confirmed'
-                        ? `<button class="action-button" onclick="confirmPhoneAppointment()">Valider le rendez-vous</button>`
-                        : '';
-                    const actionButtons = validateButton
-                        ? `<div style="display:flex;gap:12px;flex-wrap:wrap;">${validateButton}</div>`
-                        : '';
                     html = `
                         <h3>Rendez-vous telephonique demande</h3>
                         <p class="action-panel-description">Verifiez le creneau demande, puis validez-le pour confirmer le rendez-vous avec le client.</p>
@@ -2669,7 +2699,6 @@
                                 <span>${phoneAppointment.location || 'phone'}</span>
                             </div>
                         </div>
-                        ${actionButtons}
                         ${phoneSummarySection}
                     `;
                     if (chatPanel) chatPanel.style.display = shouldShowMarcelForStatus(status) ? 'flex' : 'none';
@@ -2901,6 +2930,7 @@
                     const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId });
                     tasks = data.tasks || [];
                     currentClientAppointments = data.appointments || [];
+                    renderPendingPhoneRequests();
                     currentClientPayments = data.payments || [];
                     currentClientProjectNotes = data.projectNotes || [];
                     if (data.client) {
