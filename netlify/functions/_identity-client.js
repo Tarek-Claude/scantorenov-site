@@ -133,11 +133,23 @@ async function attachClientProgress(client) {
   }
 
   const supabase = getSupabaseAdmin();
-  const [appointments, payments, scan] = await Promise.all([
+  const [appointmentResult, paymentResult, scanResult] = await Promise.allSettled([
     fetchClientAppointments(client.id),
     fetchClientPayments(supabase, client.id),
     fetchPrimaryScan(supabase, client.id),
   ]);
+  if (appointmentResult.status === 'rejected') {
+    console.error('[identity-client] lecture rendez-vous indisponible:', appointmentResult.reason.message);
+  }
+  if (paymentResult.status === 'rejected') {
+    console.error('[identity-client] lecture paiements indisponible:', paymentResult.reason.message);
+  }
+  if (scanResult.status === 'rejected') {
+    console.error('[identity-client] lecture scan indisponible:', scanResult.reason.message);
+  }
+  const appointments = appointmentResult.status === 'fulfilled' ? appointmentResult.value : [];
+  const payments = paymentResult.status === 'fulfilled' ? paymentResult.value : [];
+  const scan = scanResult.status === 'fulfilled' ? scanResult.value : null;
   const paymentAccess = buildPaymentAccessSummary(payments, client);
 
   // Merge scan fields: scan data takes priority over client columns (v3: matterport_model_id moved to scans)
