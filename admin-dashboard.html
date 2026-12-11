@@ -1610,6 +1610,15 @@
                         <!-- Dynamically populated -->
                     </div>
 
+                    <section class="action-panel" aria-labelledby="clientSimulationsTitle">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                            <h3 id="clientSimulationsTitle">Simulations du client</h3>
+                            <button type="button" class="action-button" id="refreshClientSimulations">Actualiser</button>
+                        </div>
+                        <p id="clientSimulationsStatus" role="status"></p>
+                        <div id="clientSimulationsGallery" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px"></div>
+                    </section>
+
                     <!-- MATTERPORT INTEGRATION (Pro Account) -->
                     <div class="matterport-section" id="matterportSection" style="display: none;">
                         <div style="padding: 20px;">
@@ -2360,8 +2369,91 @@
             }
         }
 
+        let renderedSimulations = null;
+        let simulationRefresh = null;
+
+        function renderClientSimulations(client) {
+            const simulations = (Array.isArray(client.simulations) ? client.simulations : [])
+                .flatMap(item => {
+                    try {
+                        const url = new URL(item?.url);
+                        return url.protocol === 'https:' ? [{ ...item, url: url.href }] : [];
+                    } catch {
+                        return [];
+                    }
+                })
+                .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+            const stamp = JSON.stringify([client.id, simulations]);
+            const status = document.getElementById('clientSimulationsStatus');
+            const count = simulations.length;
+            status.textContent = count
+                ? count + (count === 1 ? ' simulation enregistrée' : ' simulations enregistrées')
+                : 'Aucune simulation enregistrée pour ce dossier.';
+            if (stamp === renderedSimulations) return;
+            renderedSimulations = stamp;
+            const cards = simulations.map(item => {
+                const card = document.createElement('article');
+                const link = document.createElement('a');
+                link.href = item.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                const label = item.description || 'Simulation Marcel';
+                const image = document.createElement('img');
+                image.src = item.url;
+                image.alt = label;
+                image.loading = 'lazy';
+                image.style.cssText = 'display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f4f3ef;border-radius:8px';
+                const title = document.createElement('strong');
+                title.textContent = label;
+                title.style.overflowWrap = 'anywhere';
+                link.append(image, title);
+                card.append(link);
+                const date = new Date(item.created_at || '');
+                if (Number.isFinite(date.getTime())) {
+                    const time = document.createElement('time');
+                    time.dateTime = date.toISOString();
+                    time.textContent = date.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+                    time.style.display = 'block';
+                    card.append(time);
+                }
+                return card;
+            });
+            document.getElementById('clientSimulationsGallery').replaceChildren(...cards);
+        }
+
+        async function refreshClientSimulations() {
+            if (!adminSessionToken || !currentClient?.id || !clientProfile.classList.contains('active')) return;
+            const clientId = currentClient.id;
+            const selection = dossierSelection;
+            if (simulationRefresh?.selection === selection) return;
+            const request = { selection };
+            simulationRefresh = request;
+            try {
+                const data = await adminFetch('/.netlify/functions/admin-client-detail', { clientId, simulationsOnly: true });
+                if (dossierSelection !== selection || currentClient?.id !== clientId || !adminSessionToken) return;
+                currentClient.simulations = data.simulations;
+                renderClientSimulations(currentClient);
+            } catch (error) {
+                if (dossierSelection === selection && currentClient?.id === clientId && adminSessionToken) {
+                    document.getElementById('clientSimulationsStatus').textContent =
+                        'Actualisation indisponible. Réessayez avec le bouton Actualiser.';
+                }
+            } finally {
+                if (simulationRefresh === request) simulationRefresh = null;
+            }
+        }
+
+        document.getElementById('refreshClientSimulations').onclick = refreshClientSimulations;
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) refreshClientSimulations();
+        });
+        setInterval(() => {
+            if (!document.hidden) refreshClientSimulations();
+        }, 15000);
+
         // ========== CLIENT PROFILE RENDERING ==========
         function renderClientProfile(client) {
+            renderClientSimulations(client);
             // Header
             document.getElementById('clientName').textContent = getClientDisplayName(client);
             document.getElementById('clientEmail').textContent = client.email;

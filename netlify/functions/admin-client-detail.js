@@ -91,6 +91,17 @@ exports.handler = async function handler(event) {
   const supabase = getSupabaseAdmin();
 
   try {
+    if (body.simulationsOnly === true) {
+      const { data, error } = await supabase
+        .from('clients').select('simulations').eq('id', body.clientId).single();
+      if (error) throw error;
+      return {
+        statusCode: 200,
+        headers,
+        body: JSON.stringify({ simulations: data.simulations || [] }),
+      };
+    }
+
     const [
       { data: client, error: clientError },
       { data: tasks, error: taskError },

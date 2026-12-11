@@ -31,21 +31,19 @@
     ].join('\n');
   }
 
-  async function renderVariant(room, changes, photo) {
+  async function renderVariant(room, changes, photo, clientId) {
     const ratio = photo.naturalWidth && photo.naturalHeight
       ? photo.naturalWidth / photo.naturalHeight
       : 1;
     const size = value => Math.max(256, Math.round(value / 32) * 32);
-    const response = await fetch('/.netlify/functions/generate-image', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: 'together-kontext',
-        imageUrl: photo.src,
-        prompt: buildPrompt(room, changes),
-        width: size(1024 * Math.min(1, ratio)),
-        height: size(1024 * Math.min(1, 1 / ratio))
-      })
+    const response = await window.requestMarcelImage({
+      provider: 'together-kontext',
+      clientId,
+      description: room,
+      imageUrl: photo.src,
+      prompt: buildPrompt(room, changes),
+      width: size(1024 * Math.min(1, ratio)),
+      height: size(1024 * Math.min(1, 1 / ratio))
     });
     const data = await response.json().catch(() => ({}));
     if (response.status === 429) throw new Error('Le service est très sollicité. Réessayez dans quelques instants.');
@@ -54,7 +52,7 @@
     }
     const result = imageUrl(data.imageUrl || data.url);
     if (!response.ok || !result) throw new Error('Le rendu est indisponible. Vos consignes sont conservées.');
-    return result;
+    return { url: result, persisted: data.persisted === true };
   }
 
   let dialog;
@@ -183,12 +181,13 @@
     button.disabled = true;
     status('Marcel prépare votre visuel…');
     try {
-      const url = await renderVariant(room, changes, dialog.querySelector('.mp-before'));
+      const { url, persisted } = await renderVariant(room, changes, dialog.querySelector('.mp-before'), current.id);
       view.variants.push({ url, room, changes });
       view.visible = view.variants.length - 1;
       if (current === dossier && view === activeView()) {
         updateVariants();
-        status('Comparez la simulation à votre photo. Vérifiez le cadrage et les éléments à conserver.');
+        status(persisted ? 'Simulation enregistrée dans le dossier. Comparez-la à votre photo.'
+          : 'Rendu disponible dans cette page. Son enregistrement dans le dossier a échoué.');
       }
     } catch (error) {
       if (current === dossier && view === activeView()) status(error.message);
@@ -289,7 +288,7 @@
       return;
     }
     if (!dialog) dialog = buildDialog();
-    if (!dossiers.has(id)) dossiers.set(id, { views: new Map(), retained: new Map(), pending: false });
+    if (!dossiers.has(id)) dossiers.set(id, { id, views: new Map(), retained: new Map(), pending: false });
     dossier = dossiers.get(id);
     dossier.address = address;
     field('photo').replaceChildren(...[...available].map(([url, name]) => new Option(name, url)));

@@ -16,6 +16,7 @@
  */
 
 const { persistSimulation } = require('./_simulations-storage');
+const { getVerifiedContext, resolveIdentityClient } = require('./_identity-client');
 
 const PROVIDER = process.env.IMAGE_PROVIDER || 'together';
 const KONTEXT_PROVIDER = 'together-kontext';
@@ -30,7 +31,7 @@ const KONTEXT_MODEL = process.env.TOGETHER_KONTEXT_MODEL || 'black-forest-labs/F
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Scantorenov-Session',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json'
 };
@@ -400,7 +401,7 @@ const GENERATORS = {
   fallback: generateFallback
 };
 
-exports.handler = async function(event) {
+exports.handler = async function(event, context) {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers, body: '' };
   }
@@ -435,6 +436,25 @@ exports.handler = async function(event) {
     ? prompt
     : buildImagePrompt(prompt, body?.context);
 
+  const requestedClientId = String(body?.clientId || '').trim();
+  let clientId;
+  if (requestedClientId) {
+    try {
+      const verifiedContext = await getVerifiedContext(event, context);
+      const resolution = await resolveIdentityClient({ context: verifiedContext });
+      clientId = resolution.client.id;
+      if (clientId !== requestedClientId) {
+        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Dossier non autorisé' }) };
+      }
+    } catch (error) {
+      return {
+        statusCode: error.statusCode || 503,
+        headers,
+        body: JSON.stringify({ error: 'Impossible de rattacher le rendu au dossier. Reconnectez-vous puis réessayez.' })
+      };
+    }
+  }
+
   try {
     const result = requestedProvider === KONTEXT_PROVIDER
       ? await generator({
@@ -446,7 +466,6 @@ exports.handler = async function(event) {
       : await generator(fullPrompt);
 
     const ephemeralUrl = result.url || result.imageUrl;
-    const clientId = String(body?.clientId || '').trim();
     const description = String(body?.description || '').trim();
 
     // Re-hebergement Supabase Storage + persistance metadata.
@@ -455,7 +474,7 @@ exports.handler = async function(event) {
     let persisted = false;
     let persistedEntry = null;
 
-    if (clientId && ephemeralUrl && !ephemeralUrl.startsWith('data:')) {
+    if (clientId && ephemeralUrl && result.provider !== 'fallback-demo') {
       try {
         const persistResult = await persistSimulation({
           clientId,
