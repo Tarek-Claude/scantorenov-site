@@ -1,5 +1,6 @@
 const { getStatusRank, normalizeClientStatus } = require('./_cockpit-config');
 const { createClient } = require('@supabase/supabase-js');
+const { loadWorkScope } = require('./_work-domains');
 const { authorizeAdminRequest } = require('./_admin-session');
 const { enrichClientProgress } = require('./_admin-client-progress');
 const { safeReconcileClientTasks } = require('./_cockpit-engine');
@@ -146,6 +147,12 @@ exports.handler = async function handler(event) {
       throw new Error(`Lecture rendez-vous: ${appointmentError.message}`);
     }
 
+    // Lire la dernière synthèse indépendamment de la limite des notes récentes.
+    const workScope = await loadWorkScope(supabase, client.id).catch(error => {
+      console.warn('[admin-client-detail] Périmètre des travaux indisponible:', error.message);
+      return null;
+    });
+
     const mergedClient = {
       ...client,
       photos_urls: primaryScan?.photos_urls || client.photos_urls || [],
@@ -192,6 +199,7 @@ exports.handler = async function handler(event) {
       body: JSON.stringify({
         success: true,
         client: enrichedClient,
+        workScope,
         appointments: appointments || [],
         payments,
         projectNotes: projectNotes || [],

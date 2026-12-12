@@ -1,0 +1,13 @@
+.work-domain-layout { display:grid; grid-template-columns:minmax(155px, 1fr) minmax(0, 3fr); gap:1.2rem; }
+.work-domain-tabs { display:flex; flex-direction:column; gap:.35rem; }
+.work-domain-tabs button { text-align:left; color:#274332; border:1px solid #d5dad1; border-radius:8px; background:#fff; font:inherit; padding:.7rem; cursor:pointer; }
+.work-domain-tabs button[aria-selected="true"] { background:#304d38; color:#fff; border-color:#304d38; }
+.work-domain-form { display:grid; gap:.7rem; }
+.work-domain-form label { display:grid; gap:.2rem; font-weight:600; }
+.work-domain-form small { font-weight:400; }
+.work-domain-form textarea { width:100%; min-height:70px; padding:.6rem; border:1px solid #bac5ba; border-radius:8px; font:inherit; }
+.work-domain-form button { width:fit-content; }
+.work-domain-form output { min-height:1.5em; }
+.rp-work-domain { break-inside:avoid; overflow-wrap:anywhere; }
+.rp-work-domain dd { margin:0 0 .45rem; white-space:pre-wrap; }
+@media (max-width:640px) { .work-domain-layout { grid-template-columns:1fr; } }
