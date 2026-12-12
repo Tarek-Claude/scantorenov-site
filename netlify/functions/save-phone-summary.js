@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { normalizeSelection, notePayload } = require('./_work-domains');
 const { authorizeAdminRequest } = require('./_admin-session');
 
 const headers = {
@@ -124,7 +125,7 @@ exports.handler = async function handler(event) {
 
     const { data: existingNote, error: existingNoteError } = await supabase
       .from('project_notes')
-      .select('id')
+      .select('id,internal_notes')
       .eq('client_id', clientId)
       .eq('type', 'phone_summary')
       .order('created_at', { ascending: false })
@@ -134,6 +135,9 @@ exports.handler = async function handler(event) {
     if (existingNoteError && existingNoteError.code !== '42P01' && existingNoteError.code !== 'PGRST205') {
       throw new Error(`Lecture note telephone: ${existingNoteError.message}`);
     }
+
+    const workDomains = normalizeSelection(body.workDomains ?? notePayload(existingNote).workDomains);
+    payload.internal_notes = JSON.stringify({ ...JSON.parse(payload.internal_notes), workDomains });
 
     let result;
     if (existingNote && existingNote.id) {

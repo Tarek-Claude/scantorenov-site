@@ -1478,6 +1478,7 @@
         }
     </style>
     <script src="/js/matterport-visit.js"></script>
+    <script src="/js/work-domains.js"></script>
 </head>
 <body>
     <!-- AUTH SCREEN -->
@@ -2334,6 +2335,7 @@
                     }
                     currentClient = {
                         ...data.client,
+                        workScope: data.workScope,
                         status: normalizeDashboardStatus(data.client.status)
                     };
                     currentClientAppointments = data.appointments || [];
@@ -2862,6 +2864,8 @@
                 </div>`;
             }
 
+            html += renderWorkScopeSummary(client.workScope);
+
             // Marcel toujours visible dès qu'un client est sélectionné
             if (chatPanel) chatPanel.style.display = (client && shouldShowMarcelForStatus(status)) ? 'flex' : 'none';
             panel.innerHTML = html;
@@ -3134,7 +3138,8 @@
                 confirmedBudget: '',
                 constraints: '',
                 vigilance: '',
-                nextStep: ''
+                nextStep: '',
+                workDomains: WorkDomains.normalizeSelection({})
             };
         }
 
@@ -3173,7 +3178,8 @@
                 confirmedBudget: note && note.confirmed_budget ? note.confirmed_budget : (payload.confirmedBudget || ''),
                 constraints: note && note.constraints ? note.constraints : (payload.constraints || ''),
                 vigilance: payload.vigilance || '',
-                nextStep: payload.nextStep || ''
+                nextStep: payload.nextStep || '',
+                workDomains: WorkDomains.normalizeSelection(payload.workDomains) || WorkDomains.normalizeSelection({})
             };
         }
 
@@ -3200,6 +3206,38 @@
             }
 
             phoneSummaryDraft[field] = typeof value === 'string' ? value : '';
+        }
+
+        function updatePhoneWorkDomain(id, value) {
+            phoneSummaryDraft.workDomains[id] = value === '' ? null : value === 'yes';
+        }
+
+        function renderWorkScopeSummary(scope) {
+            if (!scope?.selection || Object.values(scope.selection).every(value => value === null)) return '';
+            const rows = WorkDomains.definitions.map(domain => {
+                const state = scope.selection[domain.id];
+                const label = state === true ? 'Retenu' : state === false ? 'Non retenu' : 'À préciser';
+                if (state !== true) return `<li><strong>${domain.label}</strong> · ${label}</li>`;
+                const answers = scope.answers?.[domain.id] || {};
+                const details = domain.fields.map(([id, name]) =>
+                    `<dt><strong>${name}</strong></dt><dd style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(answers[id] || 'À compléter')}</dd>`
+                ).join('');
+                return `<li><strong>${domain.label}</strong> · ${label}<dl>${details}</dl></li>`;
+            }).join('');
+            return `<details class="past-step-card" open style="margin-top:16px">
+                <summary>Domaines de travaux et réponses du client</summary><ul>${rows}</ul></details>`;
+        }
+
+        function describeWorkScope(scope) {
+            const active = WorkDomains.active(scope?.selection);
+            if (!scope?.selection || Object.values(scope.selection).every(value => value === null)) return '';
+            if (!active.length) return 'Aucun domaine de travaux retenu pour le moment.';
+            const lines = active.map(domain => {
+                const answers = scope.answers?.[domain.id] || {};
+                return domain.label + '\n' + domain.fields.map(([id, label]) =>
+                    '- ' + label + ' — ' + (answers[id] || 'À préciser')).join('\n');
+            });
+            return 'Périmètre retenu pour l’avant-projet. Évite les recommandations hors périmètre et signale les informations manquantes.\n' + lines.join('\n\n');
         }
 
         function hasConfirmedPhoneAppointment(appointment) {
@@ -3290,6 +3328,20 @@
                 <div class="call-summary-form">
                     <h4>Formulaire d appel</h4>
                     <div class="call-summary-form-note">${savedNote}</div>
+                    <fieldset style="margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:8px">
+                        <legend>Domaines de travaux abordés</legend>
+                        <p>Indiquez l’intérêt exprimé pour chaque domaine. Les domaines retenus apparaîtront dans l’espace client.</p>
+                        ${WorkDomains.definitions.map(domain => `
+                            <fieldset style="margin:8px 0">
+                                <legend>${domain.label}</legend>
+                                ${[['yes', true, 'Intéressé'], ['no', false, 'Non intéressé'], ['', null, 'À préciser']].map(([value, selected, text]) => `
+                                    <label style="margin-right:12px">
+                                        <input type="radio" name="phone-work-${domain.id}" value="${value}"
+                                            ${phoneSummaryDraft.workDomains[domain.id] === selected ? 'checked' : ''}
+                                            onchange="updatePhoneWorkDomain('${domain.id}', this.value)"> ${text}
+                                    </label>`).join('')}
+                            </fieldset>`).join('')}
+                    </fieldset>
                     <div class="call-summary-grid">
                         <div class="call-summary-field call-summary-field-full">
                             <label for="phoneSummarySummary">Resume de l echange</label>
@@ -3395,6 +3447,8 @@
                 parts.push(`Donnees Matterport:\n${mpSummary.join('\n')}`);
             }
 
+            const work = describeWorkScope(client.workScope);
+            if (work) parts.push(work);
             parts.push('', "Reste concis, oriente action, et parle a l'operateur interne.");
             return parts.join('\n');
         }
@@ -3419,7 +3473,8 @@
                 confirmedBudget: phoneSummaryDraft.confirmedBudget,
                 constraints: phoneSummaryDraft.constraints,
                 vigilance: phoneSummaryDraft.vigilance,
-                nextStep: phoneSummaryDraft.nextStep
+                nextStep: phoneSummaryDraft.nextStep,
+                workDomains: phoneSummaryDraft.workDomains
             });
 
             if (currentClient?.id === clientId && data?.note) {

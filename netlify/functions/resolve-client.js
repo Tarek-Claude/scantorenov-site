@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const { resolveIdentityClient, getVerifiedContext } = require('./_identity-client');
+const { loadWorkScope } = require('./_work-domains');
 const { derivePortalPhase } = require('./_admin-client-progress');
 const { normalizeClientStatus } = require('./_cockpit-config');
 
@@ -63,11 +64,19 @@ exports.handler = async (event, context) => {
       enrichedClient.status || resolution.client.status || 'identity_created'
     ) || 'identity_created';
     const resolvedPhase = derivePortalPhase(enrichedClient, resolvedStatus);
-    const csvUrl = enrichedClient.property_report_csv_url || enrichedClient.matterport_data?.csv_file_url
-      || await findStoredPropertyReportCsv(enrichedClient, resolvedPhase);
+    const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+    const [csvUrl, workScope] = await Promise.all([
+      enrichedClient.property_report_csv_url || enrichedClient.matterport_data?.csv_file_url
+        || findStoredPropertyReportCsv(enrichedClient, resolvedPhase),
+      loadWorkScope(supabase, enrichedClient.id).catch(error => {
+        console.warn('[resolve-client] Périmètre des travaux indisponible:', error.message);
+        return null;
+      })
+    ]);
     const client = {
       ...enrichedClient,
       property_report_csv_url: csvUrl,
+      workScope,
       phase: resolvedPhase,
       portal_phase: resolvedPhase,
       recorded_phase: resolution.client && resolution.client.phase !== undefined
