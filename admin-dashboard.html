@@ -2589,6 +2589,7 @@
                     if (data.client) {
                         currentClient = {
                             ...data.client,
+                            workScope: data.workScope,
                             status: normalizeDashboardStatus(data.client.status)
                         };
                     }
@@ -2800,7 +2801,8 @@
             } else if (status === 'scan_completed') {
                 const scanObsSection = renderScanObservationFormSection(client, status);
                 html = `
-                    <h3>Observations de visite</h3>
+                    <h3>Observations de visite scan</h3>
+                        ${renderScanWorkDomains(client)}
                     <p class="action-panel-description">Renseignez vos observations de la visite scan pour enrichir le contexte de Marcel. La synthese d appel reste accessible ci-dessous.</p>
                     ${scanObsSection}
                     ${phoneSummarySection}
@@ -2864,8 +2866,6 @@
                 </div>`;
             }
 
-            html += renderWorkScopeSummary(client.workScope);
-
             // Marcel toujours visible dès qu'un client est sélectionné
             if (chatPanel) chatPanel.style.display = (client && shouldShowMarcelForStatus(status)) ? 'flex' : 'none';
             panel.innerHTML = html;
@@ -2914,6 +2914,7 @@
                 sections += `
                 <details class="past-step-card" style="margin-bottom: 8px; background: var(--bg); border-radius: 8px; padding: 12px;">
                     <summary style="cursor: pointer; font-weight: 600; font-size: 13px;">Observations de visite scan</summary>
+                    ${renderScanWorkDomains(client)}
                     <div style="margin-top: 8px; font-size: 13px; color: var(--text);">
                         <p>${scanSummary.replace(/\n/g, '<br>')}</p>
                         ${scanNote?.technical_points?.length ? '<p><strong>Points techniques :</strong> ' + scanNote.technical_points.join(', ') + '</p>' : ''}
@@ -2939,6 +2940,7 @@
                     if (data.client) {
                         currentClient = {
                             ...data.client,
+                            workScope: data.workScope,
                             status: normalizeDashboardStatus(data.client.status)
                         };
                     }
@@ -3138,8 +3140,7 @@
                 confirmedBudget: '',
                 constraints: '',
                 vigilance: '',
-                nextStep: '',
-                workDomains: WorkDomains.normalizeSelection({})
+                nextStep: ''
             };
         }
 
@@ -3178,8 +3179,7 @@
                 confirmedBudget: note && note.confirmed_budget ? note.confirmed_budget : (payload.confirmedBudget || ''),
                 constraints: note && note.constraints ? note.constraints : (payload.constraints || ''),
                 vigilance: payload.vigilance || '',
-                nextStep: payload.nextStep || '',
-                workDomains: WorkDomains.normalizeSelection(payload.workDomains) || WorkDomains.normalizeSelection({})
+                nextStep: payload.nextStep || ''
             };
         }
 
@@ -3208,8 +3208,47 @@
             phoneSummaryDraft[field] = typeof value === 'string' ? value : '';
         }
 
-        function updatePhoneWorkDomain(id, value) {
-            phoneSummaryDraft.workDomains[id] = value === '' ? null : value === 'yes';
+        function renderScanWorkDomains(client) {
+            const scope = client.workScope;
+            return `
+                <form onsubmit="saveScanWorkDomains(event, this)" style="margin:12px 0">
+                    <fieldset style="padding:12px;border:1px solid var(--border);border-radius:8px">
+                        <legend>Domaines à afficher dans l’espace client</legend>
+                        <div style="display:flex;gap:12px 20px;flex-wrap:wrap;margin-bottom:12px">
+                            ${WorkDomains.definitions.map(domain => `
+                                <label><input type="checkbox" name="${domain.id}" ${scope?.selection?.[domain.id] === true ? 'checked' : ''}>
+                                    ${domain.label}</label>`).join('')}
+                        </div>
+                        <button type="submit" class="action-button">Enregistrer les domaines</button>
+                        <span role="status" style="margin-left:8px"></span>
+                    </fieldset>
+                </form>
+                <div id="scanWorkScopeSummary">${renderWorkScopeSummary(scope)}</div>`;
+        }
+
+        async function saveScanWorkDomains(event, form) {
+            event.preventDefault();
+            if (!currentClient) return;
+            const clientId = currentClient.id;
+            const fieldset = form.querySelector('fieldset');
+            const status = form.querySelector('[role="status"]');
+            if (fieldset.disabled) return;
+            const workDomains = Object.fromEntries(WorkDomains.definitions.map(({ id }) =>
+                [id, form.elements.namedItem(id).checked]));
+            fieldset.disabled = true;
+            status.textContent = 'Enregistrement…';
+            try {
+                const data = await adminFetch('/.netlify/functions/save-scan-observation', { clientId, workDomains });
+                if (currentClient?.id !== clientId) return;
+                currentClient.workScope = data.workScope || { selection: workDomains, answers: {} };
+                const summary = document.getElementById('scanWorkScopeSummary');
+                if (summary) summary.innerHTML = renderWorkScopeSummary(currentClient.workScope);
+                status.textContent = 'Domaines enregistrés.';
+            } catch (error) {
+                status.textContent = error.message || 'Enregistrement impossible.';
+            } finally {
+                fieldset.disabled = false;
+            }
         }
 
         function renderWorkScopeSummary(scope) {
@@ -3328,20 +3367,6 @@
                 <div class="call-summary-form">
                     <h4>Formulaire d appel</h4>
                     <div class="call-summary-form-note">${savedNote}</div>
-                    <fieldset style="margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:8px">
-                        <legend>Domaines de travaux abordés</legend>
-                        <p>Indiquez l’intérêt exprimé pour chaque domaine. Les domaines retenus apparaîtront dans l’espace client.</p>
-                        ${WorkDomains.definitions.map(domain => `
-                            <fieldset style="margin:8px 0">
-                                <legend>${domain.label}</legend>
-                                ${[['yes', true, 'Intéressé'], ['no', false, 'Non intéressé'], ['', null, 'À préciser']].map(([value, selected, text]) => `
-                                    <label style="margin-right:12px">
-                                        <input type="radio" name="phone-work-${domain.id}" value="${value}"
-                                            ${phoneSummaryDraft.workDomains[domain.id] === selected ? 'checked' : ''}
-                                            onchange="updatePhoneWorkDomain('${domain.id}', this.value)"> ${text}
-                                    </label>`).join('')}
-                            </fieldset>`).join('')}
-                    </fieldset>
                     <div class="call-summary-grid">
                         <div class="call-summary-field call-summary-field-full">
                             <label for="phoneSummarySummary">Resume de l echange</label>
@@ -3473,8 +3498,7 @@
                 confirmedBudget: phoneSummaryDraft.confirmedBudget,
                 constraints: phoneSummaryDraft.constraints,
                 vigilance: phoneSummaryDraft.vigilance,
-                nextStep: phoneSummaryDraft.nextStep,
-                workDomains: phoneSummaryDraft.workDomains
+                nextStep: phoneSummaryDraft.nextStep
             });
 
             if (currentClient?.id === clientId && data?.note) {

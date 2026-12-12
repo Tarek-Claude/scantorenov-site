@@ -10,10 +10,11 @@ async function latestNote(supabase, clientId, type) {
   return work.notePayload(data);
 }
 
-async function loadWorkScope(supabase, clientId, phoneNote) {
-  const phone = phoneNote !== undefined
-    ? work.notePayload(phoneNote) : await latestNote(supabase, clientId, 'phone_summary');
-  const selection = work.normalizeSelection(phone.workDomains);
+const scopeNoteType = 'scan_work_scope';
+
+async function loadWorkScope(supabase, clientId) {
+  const saved = await latestNote(supabase, clientId, scopeNoteType);
+  const selection = work.normalizeSelection(saved.workDomains);
   const responses = await Promise.all(work.active(selection).map(async domain => {
     const brief = await latestNote(supabase, clientId, noteType(domain.id));
     return [domain.id, work.normalizeAnswers(domain, brief.answers)];
@@ -21,4 +22,4 @@ async function loadWorkScope(supabase, clientId, phoneNote) {
   return { selection, answers: Object.fromEntries(responses) };
 }
 
-module.exports = { ...work, noteType, loadWorkScope };
+module.exports = { ...work, noteType, scopeNoteType, loadWorkScope };

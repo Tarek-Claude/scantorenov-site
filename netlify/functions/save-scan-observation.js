@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { normalizeSelection, definitions, scopeNoteType, loadWorkScope } = require('./_work-domains');
 const { authorizeAdminRequest } = require('./_admin-session');
 
 const headers = {
@@ -52,6 +53,11 @@ exports.handler = async function handler(event) {
   }
 
   const clientId = normalizeText(body.clientId);
+  const selection = normalizeSelection(body.workDomains);
+  const savingDomains = Object.prototype.hasOwnProperty.call(body, 'workDomains');
+  if (savingDomains && (!selection || definitions.some(({ id }) => selection[id] === null))) {
+    return { statusCode: 400, headers, body: JSON.stringify({ error: 'Choix des domaines invalide.' }) };
+  }
   const summary = normalizeText(body.summary);
   const observations = normalizeText(body.observations);
   const technicalNotes = normalizeText(body.technicalNotes);
@@ -66,7 +72,7 @@ exports.handler = async function handler(event) {
     };
   }
 
-  if (!summary) {
+  if (!savingDomains && !summary) {
     return {
       statusCode: 400,
       headers,
@@ -89,6 +95,22 @@ exports.handler = async function handler(event) {
         headers,
         body: JSON.stringify({ error: 'Client introuvable' }),
       };
+    }
+
+    if (savingDomains) {
+      const { error } = await supabase.from('project_notes').insert({
+        client_id: clientId,
+        type: scopeNoteType,
+        summary: 'Domaines retenus après la visite scan',
+        internal_notes: JSON.stringify({ workDomains: selection }),
+        created_by: 'admin_cockpit',
+      });
+      if (error) throw error;
+      const workScope = await loadWorkScope(supabase, clientId).catch(error => {
+        console.warn('[save-scan-observation] Lecture du périmètre après sauvegarde:', error.message);
+        return null;
+      });
+      return { statusCode: 200, headers, body: JSON.stringify({ success: true, workScope }) };
     }
 
     const payload = {
